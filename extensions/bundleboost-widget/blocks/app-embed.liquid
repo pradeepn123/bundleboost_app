@@ -1,0 +1,34 @@
+{% if block.settings.enabled %}
+<script>
+  window.BUNDLEBOOST_API = {{ block.settings.api_url | json }};
+</script>
+<script
+  src="{{ 'bundle-widget.js' | asset_url }}"
+  data-shop="{{ shop.permanent_domain }}"
+  data-product-id="{{ product.id }}"
+  data-bundleboost="true"
+  defer
+></script>
+{% endif %}
+
+{% schema %}
+{
+  "name": "BundleBoost Widget",
+  "target": "body",
+  "settings": [
+    {
+      "type": "text",
+      "id": "api_url",
+      "label": "BundleBoost Server URL",
+      "default": "https://fool-speculate-pumice.ngrok-free.dev",
+      "info": "Your BundleBoost server URL. Update this when your ngrok URL changes."
+    },
+    {
+      "type": "checkbox",
+      "id": "enabled",
+      "label": "Enable bundle widget",
+      "default": true
+    }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,7 @@
+api_version = "2025-01"
+
+[[extensions]]
+uid = "fe5e62a5-46c8-31f2-0087-89ae2b50406e911f4ada"
+type = "theme_app_extension"
+name = "BundleBoost Widget"
+handle = "bundleboost-widget"

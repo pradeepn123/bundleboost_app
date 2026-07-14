@@ -1,0 +1,591 @@
+(function () {
+  'use strict';
+
+  const BUNDLEBOOST_API = window.BUNDLEBOOST_API || 'https://fool-speculate-pumice.ngrok-free.dev';
+
+  const scriptTag = document.currentScript ||
+    document.querySelector('script[data-bundleboost]');
+
+  const shop = scriptTag?.getAttribute('data-shop') ||
+    window.Shopify?.shop ||
+    window.location.hostname;
+
+  const productId = scriptTag?.getAttribute('data-product-id') ||
+    (window.ShopifyAnalytics?.meta?.product?.id
+      ? String(window.ShopifyAnalytics.meta.product.id)
+      : null);
+
+  if (!shop) return;
+
+  // ── Utilities ──────────────────────────────────────────────────────────────
+  function getCurrencySymbol() {
+    const MAP = {
+      USD:'$',EUR:'€',GBP:'£',INR:'₹',CAD:'CA$',AUD:'A$',JPY:'¥',
+      CNY:'¥',CHF:'CHF',MXN:'MX$',BRL:'R$',KRW:'₩',SGD:'S$',
+      HKD:'HK$',NZD:'NZ$',NOK:'kr',SEK:'kr',DKK:'kr',ZAR:'R',AED:'AED',
+    };
+    const fmt = window.Shopify?.money_format || '';
+    const m = fmt.match(/^([^{]+)/);
+    if (m && m[1].trim()) return m[1].trim();
+    return MAP[window.Shopify?.currency?.active || 'USD'] || '$';
+  }
+  const CUR = getCurrencySymbol();
+  const money = (n) => `${CUR}${Number(n).toFixed(2)}`;
+
+  async function track(event, data = {}) {
+    try {
+      await fetch(`${BUNDLEBOOST_API}/api/analytics/track`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
+        body: JSON.stringify({ shop, event, ...data }),
+      });
+    } catch (_) {}
+  }
+
+  async function fetchProduct() {
+    const match = window.location.pathname.match(/\/products\/([^/?#]+)/);
+    if (!match) return null;
+    try {
+      const r = await fetch(`/products/${match[1]}.js`);
+      return r.ok ? r.json() : null;
+    } catch (_) { return null; }
+  }
+
+  async function fetchBundles() {
+    try {
+      const url = productId
+        ? `${BUNDLEBOOST_API}/api/widget/bundles?shop=${shop}&productId=${productId}`
+        : `${BUNDLEBOOST_API}/api/widget/bundles?shop=${shop}`;
+      const r = await fetch(url, { headers: { 'ngrok-skip-browser-warning': 'true' } });
+      const d = await r.json();
+      return d.bundles || [];
+    } catch (_) { return []; }
+  }
+
+  // ── Styles ─────────────────────────────────────────────────────────────────
+  const css = document.createElement('style');
+  css.textContent = `
+    #bb-root {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      margin: 24px 0;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1.5px solid #e2e8f0;
+      background: #fff;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+    }
+
+    /* ── Shared header ── */
+    .bb-hd {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #fff;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .bb-hd-icon { font-size: 22px; line-height: 1; }
+    .bb-hd-title { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
+    .bb-hd-sub { font-size: 12px; color: rgba(255,255,255,0.6); margin-top: 2px; }
+    .bb-hd-badge {
+      margin-left: auto;
+      background: #10b981;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 20px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* ── Multi-product items ── */
+    .bb-items { padding: 8px 16px 4px; }
+
+    .bb-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 4px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .bb-item:last-child { border-bottom: none; }
+
+    .bb-item-img {
+      width: 64px; height: 64px;
+      border-radius: 10px;
+      object-fit: cover;
+      border: 1px solid #e2e8f0;
+      flex-shrink: 0;
+      background: #f8fafc;
+    }
+    .bb-item-placeholder {
+      width: 64px; height: 64px;
+      border-radius: 10px;
+      border: 1px solid #e2e8f0;
+      background: #f1f5f9;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 26px; flex-shrink: 0;
+    }
+    .bb-item-info { flex: 1; min-width: 0; }
+    .bb-item-title {
+      font-size: 13px; font-weight: 600; color: #0f172a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      margin-bottom: 3px;
+    }
+    .bb-item-price { font-size: 13px; color: #64748b; }
+    .bb-item-qty {
+      background: #e2e8f0; color: #475569;
+      font-size: 12px; font-weight: 700;
+      padding: 3px 10px; border-radius: 20px; flex-shrink: 0;
+    }
+    .bb-plus-sep {
+      text-align: center; font-size: 18px; font-weight: 800;
+      color: #94a3b8; padding: 0 4px;
+    }
+
+    /* ── Volume discount (single-product) ── */
+    .bb-prod {
+      display: flex; align-items: center; gap: 14px;
+      padding: 16px 20px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e8edf2;
+    }
+    .bb-prod-img {
+      width: 72px; height: 72px; border-radius: 10px;
+      object-fit: cover; border: 1px solid #e2e8f0;
+      flex-shrink: 0; background: #f1f5f9;
+    }
+    .bb-prod-placeholder {
+      width: 72px; height: 72px; border-radius: 10px;
+      border: 1px solid #e2e8f0; background: #f1f5f9;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px; flex-shrink: 0;
+    }
+    .bb-prod-info { flex: 1; min-width: 0; }
+    .bb-prod-title {
+      font-size: 14px; font-weight: 700; color: #0f172a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px;
+    }
+    .bb-prod-variant { font-size: 12px; color: #64748b; margin-bottom: 6px; }
+    .bb-prod-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .bb-prod-price { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .bb-prod-each { font-size: 12px; color: #94a3b8; }
+    .bb-qty-pill {
+      background: #dbeafe; color: #1d4ed8;
+      font-size: 12px; font-weight: 700;
+      padding: 3px 10px; border-radius: 20px;
+    }
+
+    .bb-section-label {
+      padding: 12px 20px 4px;
+      font-size: 11px; font-weight: 700;
+      color: #94a3b8; text-transform: uppercase; letter-spacing: 0.7px;
+    }
+
+    .bb-tiers { padding: 6px 16px 16px; display: flex; flex-direction: column; gap: 9px; }
+    .bb-tier {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 16px; border-radius: 11px; border: 1.5px solid #e2e8f0;
+      cursor: pointer; background: #fff;
+      transition: border-color 0.15s, background 0.15s;
+      position: relative; overflow: hidden;
+    }
+    .bb-tier:hover { border-color: #93c5fd; background: #f0f9ff; }
+    .bb-tier.bb-sel { border-color: #10b981; background: #f0fdf4; }
+    .bb-best-tag {
+      position: absolute; top: 0; right: 0;
+      background: #f97316; color: #fff;
+      font-size: 10px; font-weight: 800;
+      padding: 3px 10px; letter-spacing: 0.5px;
+      border-bottom-left-radius: 8px;
+    }
+    .bb-tier-l { display: flex; align-items: center; gap: 12px; }
+    .bb-radio {
+      width: 20px; height: 20px; border-radius: 50%;
+      border: 2px solid #cbd5e1; flex-shrink: 0;
+      transition: all 0.15s;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .bb-tier.bb-sel .bb-radio { border-color: #10b981; background: #10b981; }
+    .bb-tier.bb-sel .bb-radio::after {
+      content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff; display: block;
+    }
+    .bb-tier-qty { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .bb-tier-save { font-size: 12px; color: #64748b; margin-top: 1px; }
+    .bb-tier-r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .bb-pill { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 20px; letter-spacing: 0.3px; }
+    .bb-pill-green { background: #10b981; color: #fff; }
+    .bb-pill-orange { background: #f97316; color: #fff; }
+    .bb-tier-total { font-size: 15px; font-weight: 800; color: #0f172a; min-width: 60px; text-align: right; }
+
+    /* ── Shared footer ── */
+    .bb-ft {
+      padding: 14px 20px 18px;
+      border-top: 1px solid #e8edf2;
+      background: #f8fafc;
+    }
+    .bb-summary {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 12px;
+    }
+    .bb-total-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
+    .bb-total-prices { display: flex; align-items: baseline; gap: 8px; }
+    .bb-orig-price { font-size: 14px; color: #94a3b8; text-decoration: line-through; }
+    .bb-total-amount { font-size: 20px; font-weight: 800; color: #0f172a; }
+    .bb-savings-pill {
+      background: #dcfce7; color: #15803d;
+      font-size: 13px; font-weight: 700;
+      padding: 6px 14px; border-radius: 24px; flex-shrink: 0;
+    }
+    .bb-btn {
+      width: 100%; padding: 15px;
+      background: linear-gradient(135deg, #10b981, #059669);
+      color: #fff; border: none; border-radius: 10px;
+      font-size: 15px; font-weight: 800;
+      cursor: pointer; letter-spacing: 0.3px;
+      transition: all 0.2s;
+      box-shadow: 0 3px 10px rgba(16,185,129,0.3);
+    }
+    .bb-btn:hover {
+      background: linear-gradient(135deg, #059669, #047857);
+      box-shadow: 0 5px 16px rgba(16,185,129,0.4);
+      transform: translateY(-1px);
+    }
+    .bb-btn:active { transform: translateY(0); }
+    .bb-btn:disabled { opacity: 0.65; cursor: not-allowed; transform: none; box-shadow: none; }
+    .bb-trust {
+      display: flex; align-items: center; justify-content: center;
+      gap: 16px; margin-top: 12px; flex-wrap: wrap;
+    }
+    .bb-trust-item { font-size: 11px; color: #94a3b8; display: flex; align-items: center; gap: 4px; }
+  `;
+  document.head.appendChild(css);
+
+  function openCartDrawer() {
+    const drawerEl = document.querySelector('cart-drawer');
+    if (drawerEl) {
+      if (typeof drawerEl.open === 'function') drawerEl.open();
+      drawerEl.removeAttribute('hidden');
+      drawerEl.setAttribute('open', '');
+      drawerEl.classList.remove('is-empty');
+    }
+    const overlay = document.getElementById('CartDrawer-Overlay');
+    if (overlay) overlay.classList.remove('hidden');
+    ['cart:refresh', 'cart:updated', 'cart:open', 'theme:cart:open'].forEach((ev) =>
+      document.dispatchEvent(new CustomEvent(ev))
+    );
+  }
+
+  // ── MULTI-PRODUCT BUNDLE (Frequently Bought Together) ─────────────────────
+  function renderMultiProductBundle(root, bundle) {
+    const products = bundle.products;
+    const tier = bundle.discountTiers[0];
+
+    const gross = products.reduce((sum, p) => sum + parseFloat(p.price || 0) * (p.quantity || 1), 0);
+    const disc  = tier.discountType === 'percentage'
+      ? gross * tier.discountValue / 100
+      : Math.min(tier.discountValue, gross);
+    const net   = gross - disc;
+    const discLabel = tier.discountType === 'percentage'
+      ? `${tier.discountValue}% OFF`
+      : `${money(tier.discountValue)} OFF`;
+
+    const itemsHTML = products.map((p, i) => {
+      const img = p.image
+        ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
+        : `<div class="bb-item-placeholder">📦</div>`;
+      return `
+        ${i > 0 ? '<div class="bb-plus-sep">+</div>' : ''}
+        <div class="bb-item">
+          ${img}
+          <div class="bb-item-info">
+            <div class="bb-item-title">${p.title}</div>
+            <div class="bb-item-price">${money(p.price)}</div>
+          </div>
+          <span class="bb-item-qty">×${p.quantity || 1}</span>
+        </div>`;
+    }).join('');
+
+    root.innerHTML = `
+      <div class="bb-hd">
+        <span class="bb-hd-icon">🎁</span>
+        <div>
+          <div class="bb-hd-title">${bundle.name}</div>
+          <div class="bb-hd-sub">Bundle &amp; Save</div>
+        </div>
+        <span class="bb-hd-badge">${discLabel}</span>
+      </div>
+      <div class="bb-items">${itemsHTML}</div>
+      <div class="bb-ft">
+        <div class="bb-summary">
+          <div>
+            <div class="bb-total-label">Bundle total</div>
+            <div class="bb-total-prices">
+              <span class="bb-orig-price">${money(gross)}</span>
+              <span class="bb-total-amount">${money(net)}</span>
+            </div>
+          </div>
+          <div class="bb-savings-pill">Save ${money(disc)}</div>
+        </div>
+        <button class="bb-btn" id="bb-btn">Add Bundle to Cart — ${money(net)}</button>
+        <div class="bb-trust">
+          <span class="bb-trust-item">🔒 Secure checkout</span>
+          <span class="bb-trust-item">🚚 Fast shipping</span>
+          <span class="bb-trust-item">↩️ Easy returns</span>
+        </div>
+      </div>`;
+
+    root.querySelector('#bb-btn').addEventListener('click', async () => {
+      const btn = root.querySelector('#bb-btn');
+      btn.textContent = 'Adding…';
+      btn.disabled = true;
+      try {
+        const items = products
+          .map((p) => ({ id: parseInt(p.variantId || p.productId, 10), quantity: p.quantity || 1,
+            properties: { '_bundle': bundle.name, '_discount': discLabel } }))
+          .filter((item) => item.id && !isNaN(item.id));
+
+        if (!items.length) throw new Error('No valid variant IDs');
+
+        const r = await fetch('/cart/add.js', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items }),
+        });
+
+        if (r.ok) {
+          const activeCode = (bundle.priceRules || [])[0]?.discountCode || bundle.discountCode;
+          if (activeCode) fetch(`/discount/${encodeURIComponent(activeCode)}`).catch(() => {});
+
+          openCartDrawer();
+          btn.textContent = '✓ Bundle Added to Cart!';
+          btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
+          track('add_to_cart', { bundleId: bundle._id, quantity: items.length, discountSaved: parseFloat(disc.toFixed(2)) });
+          setTimeout(() => {
+            btn.textContent = `Add Bundle to Cart — ${money(net)}`;
+            btn.style.background = '';
+            btn.disabled = false;
+          }, 2500);
+        } else {
+          const err = await r.json().catch(() => ({}));
+          console.error('[BundleBoost] cart/add.js failed:', err);
+          throw new Error('Cart error');
+        }
+      } catch (e) {
+        console.error('[BundleBoost]', e);
+        btn.textContent = 'Add Bundle to Cart';
+        btn.disabled = false;
+      }
+    });
+
+    track('widget_view', { bundleId: bundle._id });
+  }
+
+  // ── VOLUME DISCOUNT (single product, multiple quantity tiers) ──────────────
+  function renderVolumeBundle(root, bundle, tiers, shopifyProduct) {
+    const rawPrice = window.ShopifyAnalytics?.meta?.product?.variants?.[0]?.price || 0;
+    const basePrice = rawPrice > 100 ? rawPrice / 100 : rawPrice;
+    const activeVariantId = window.ShopifyAnalytics?.meta?.product?.variants?.[0]?.id;
+    const variant = shopifyProduct?.variants?.find((v) => v.id === activeVariantId)
+      || shopifyProduct?.variants?.[0];
+    const unitPrice = variant ? variant.price / 100 : basePrice;
+    const variantTitle = (variant?.title && variant.title !== 'Default Title') ? variant.title : null;
+    const productTitle = shopifyProduct?.title
+      || document.querySelector('h1')?.textContent?.trim()
+      || bundle.name;
+    const productImage = shopifyProduct?.featured_image || shopifyProduct?.images?.[0] || null;
+
+    let sel = 0;
+
+    function calc(tier) {
+      const gross = unitPrice * tier.quantity;
+      const disc = tier.discountType === 'percentage'
+        ? gross * tier.discountValue / 100 : tier.discountValue;
+      return { gross, disc, net: gross - disc };
+    }
+
+    function productHTML() {
+      const tier = tiers[sel];
+      const img = productImage
+        ? `<img class="bb-prod-img" src="${productImage}" alt="${productTitle}" />`
+        : `<div class="bb-prod-placeholder">📦</div>`;
+      return `
+        <div class="bb-prod">
+          ${img}
+          <div class="bb-prod-info">
+            <div class="bb-prod-title">${productTitle}</div>
+            ${variantTitle ? `<div class="bb-prod-variant">${variantTitle}</div>` : ''}
+            <div class="bb-prod-meta">
+              <span class="bb-prod-price">${money(unitPrice)}</span>
+              <span class="bb-prod-each">each</span>
+              <span class="bb-qty-pill">× ${tier.quantity} units</span>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function tierHTML(tier, i) {
+      const { disc, net } = calc(tier);
+      const isBest = tiers.length > 1 && i === tiers.length - 1;
+      const isSel  = i === sel;
+      const discLabel = tier.discountType === 'percentage'
+        ? `${tier.discountValue}% off` : `${money(tier.discountValue)} off`;
+      return `
+        <div class="bb-tier${isSel ? ' bb-sel' : ''}" data-i="${i}">
+          ${isBest ? '<div class="bb-best-tag">BEST VALUE</div>' : ''}
+          <div class="bb-tier-l">
+            <div class="bb-radio"></div>
+            <div>
+              <div class="bb-tier-qty">Buy ${tier.quantity}</div>
+              <div class="bb-tier-save">Save ${discLabel}</div>
+            </div>
+          </div>
+          <div class="bb-tier-r">
+            <span class="bb-pill ${isBest ? 'bb-pill-orange' : 'bb-pill-green'}">
+              ${tier.discountType === 'percentage' ? `${tier.discountValue}% OFF` : `${money(tier.discountValue)} OFF`}
+            </span>
+            <span class="bb-tier-total">${money(net)}</span>
+          </div>
+        </div>`;
+    }
+
+    function footerHTML() {
+      const tier = tiers[sel];
+      const { disc, net } = calc(tier);
+      return `
+        <div class="bb-ft">
+          <div class="bb-summary">
+            <div>
+              <div class="bb-total-label">Bundle total</div>
+              <div class="bb-total-amount">${money(net)}</div>
+            </div>
+            <div class="bb-savings-pill">You save ${money(disc)}</div>
+          </div>
+          <button class="bb-btn" id="bb-btn">Add ${tier.quantity} to Cart</button>
+          <div class="bb-trust">
+            <span class="bb-trust-item">🔒 Secure checkout</span>
+            <span class="bb-trust-item">🚚 Fast shipping</span>
+            <span class="bb-trust-item">↩️ Easy returns</span>
+          </div>
+        </div>`;
+    }
+
+    function render() {
+      root.innerHTML = `
+        <div class="bb-hd">
+          <span class="bb-hd-icon">🎁</span>
+          <div>
+            <div class="bb-hd-title">Bundle & Save</div>
+            <div class="bb-hd-sub">${bundle.name}</div>
+          </div>
+        </div>
+        ${productHTML()}
+        <div class="bb-section-label">Choose your deal</div>
+        <div class="bb-tiers">${tiers.map((t, i) => tierHTML(t, i)).join('')}</div>
+        ${footerHTML()}`;
+
+      root.querySelectorAll('.bb-tier').forEach((el) => {
+        el.addEventListener('click', () => {
+          sel = parseInt(el.dataset.i);
+          render();
+          track('tier_select', { bundleId: bundle._id, quantity: tiers[sel].quantity });
+        });
+      });
+
+      root.querySelector('#bb-btn').addEventListener('click', async () => {
+        const tier = tiers[sel];
+        const btn  = root.querySelector('#bb-btn');
+        btn.textContent = 'Adding…';
+        btn.disabled = true;
+        try {
+          const vId = variant?.id || activeVariantId;
+          if (!vId) throw new Error('No variant');
+
+          const tierRule  = (bundle.priceRules || []).find((r) => r.tierIndex === sel);
+          const activeCode = tierRule?.discountCode || bundle.discountCode || null;
+
+          const r = await fetch('/cart/add.js', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: vId, quantity: tier.quantity,
+              properties: {
+                '_bundle': bundle.name,
+                '_discount': tier.discountType === 'percentage'
+                  ? `${tier.discountValue}% off` : money(tier.discountValue) + ' off',
+              },
+            }),
+          });
+
+          if (r.ok) {
+            if (activeCode) fetch(`/discount/${encodeURIComponent(activeCode)}`).catch(() => {});
+            openCartDrawer();
+            btn.textContent = '✓ Added to Cart!';
+            btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
+            const { disc } = calc(tier);
+            track('add_to_cart', { bundleId: bundle._id, quantity: tier.quantity, discountSaved: parseFloat(disc.toFixed(2)) });
+            setTimeout(() => {
+              btn.textContent = `Add ${tier.quantity} to Cart`;
+              btn.style.background = '';
+              btn.disabled = false;
+            }, 2500);
+          } else {
+            throw new Error('Cart error');
+          }
+        } catch (e) {
+          console.error('[BundleBoost]', e);
+          btn.textContent = `Add ${tiers[sel].quantity} to Cart`;
+          btn.disabled = false;
+        }
+      });
+    }
+
+    render();
+    track('widget_view', { bundleId: bundle._id });
+  }
+
+  // ── Main init ──────────────────────────────────────────────────────────────
+  async function init() {
+    const [bundles, shopifyProduct] = await Promise.all([fetchBundles(), fetchProduct()]);
+    if (!bundles.length) return;
+
+    const bundle = bundles[0];
+    const tiers  = bundle.discountTiers || [];
+    if (!tiers.length) return;
+
+    const anchor =
+      document.querySelector('form[action*="/cart/add"]') ||
+      document.querySelector('.product-form') ||
+      document.querySelector('#product-form') ||
+      document.querySelector('[data-product-form]') ||
+      document.querySelector('.product__info-wrapper') ||
+      document.querySelector('main') ||
+      document.body;
+    if (!anchor) return;
+
+    const root = document.createElement('div');
+    root.id = 'bb-root';
+
+    try {
+      // Multi-product bundle: has 2+ different products stored → show FBP-style
+      if (bundle.products && bundle.products.length >= 2) {
+        renderMultiProductBundle(root, bundle);
+      } else {
+        // Volume discount: single product with quantity tiers
+        renderVolumeBundle(root, bundle, tiers, shopifyProduct);
+      }
+    } catch (e) {
+      console.error('[BundleBoost] render error:', e);
+      return;
+    }
+
+    anchor.insertAdjacentElement('afterend', root);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

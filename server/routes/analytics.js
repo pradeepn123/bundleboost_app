@@ -1,0 +1,140 @@
+const express = require('express');
+const Analytics = require('../models/Analytics');
+const Bundle = require('../models/Bundle');
+const verifySession = require('../middleware/verifySession');
+
+const router = express.Router();
+
+// Public — track events from storefront widget
+router.post('/track', async (req, res) => {
+  const { shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved } = req.body;
+  if (!shop || !event) return res.status(400).json({ success: false });
+
+  try {
+    await Analytics.create({ shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved });
+
+    if (event === 'purchase' && bundleId) {
+      await Bundle.findByIdAndUpdate(bundleId, {
+        $inc: { totalSales: quantity || 1, totalRevenue: revenue || 0 },
+      });
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false });
+  }
+});
+
+// Protected — analytics summary with current + previous period + daily series
+router.get('/summary', verifySession, async (req, res) => {
+  const shop = req.shopDomain;
+  const days = parseInt(req.query.days) || 30;
+
+  const now = Date.now();
+  const since     = new Date(now - days * 24 * 60 * 60 * 1000);
+  const prevSince = new Date(now - 2 * days * 24 * 60 * 60 * 1000);
+
+  try {
+    const [
+      views, cartAdds, purchases, revenueAgg,
+      prevViews, prevCartAdds, prevPurchases, prevRevenueAgg,
+      topBundles, dailyRevenueSeries, dailyViewsSeries, dailyStats,
+    ] = await Promise.all([
+      // ── Current period ────────────────────────────────────────────────────
+      Analytics.countDocuments({ shop, event: 'widget_view',  date: { $gte: since } }),
+      Analytics.countDocuments({ shop, event: 'add_to_cart',  date: { $gte: since } }),
+      Analytics.countDocuments({ shop, event: 'purchase',     date: { $gte: since } }),
+      Analytics.aggregate([
+        { $match: { shop, event: 'purchase', date: { $gte: since } } },
+        { $group: { _id: null, total: { $sum: '$revenue' }, saved: { $sum: '$discountSaved' } } },
+      ]),
+
+      // ── Previous period (for % change) ────────────────────────────────────
+      Analytics.countDocuments({ shop, event: 'widget_view', date: { $gte: prevSince, $lt: since } }),
+      Analytics.countDocuments({ shop, event: 'add_to_cart', date: { $gte: prevSince, $lt: since } }),
+      Analytics.countDocuments({ shop, event: 'purchase',    date: { $gte: prevSince, $lt: since } }),
+      Analytics.aggregate([
+        { $match: { shop, event: 'purchase', date: { $gte: prevSince, $lt: since } } },
+        { $group: { _id: null, total: { $sum: '$revenue' } } },
+      ]),
+
+      // ── Top bundles ───────────────────────────────────────────────────────
+      Analytics.aggregate([
+        { $match: { shop, event: 'purchase', date: { $gte: since } } },
+        { $group: { _id: '$bundleTitle', sales: { $sum: '$quantity' }, revenue: { $sum: '$revenue' } } },
+        { $sort: { revenue: -1 } },
+        { $limit: 5 },
+      ]),
+
+      // ── Daily revenue series (for chart) ──────────────────────────────────
+      Analytics.aggregate([
+        { $match: { shop, event: 'purchase', date: { $gte: since } } },
+        { $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
+          revenue: { $sum: '$revenue' },
+        }},
+        { $sort: { _id: 1 } },
+      ]),
+
+      // ── Daily views series (for chart) ────────────────────────────────────
+      Analytics.aggregate([
+        { $match: { shop, event: 'widget_view', date: { $gte: since } } },
+        { $group: {
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
+          count: { $sum: 1 },
+        }},
+        { $sort: { _id: 1 } },
+      ]),
+
+      // ── Daily activity table ──────────────────────────────────────────────
+      Analytics.aggregate([
+        {
+          $match: {
+            shop,
+            event: { $in: ['add_to_cart', 'purchase'] },
+            date: { $gte: new Date(now - 7 * 24 * 60 * 60 * 1000) },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              date:  { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
+              event: '$event',
+            },
+            count:   { $sum: 1 },
+            revenue: { $sum: '$revenue' },
+          },
+        },
+        { $sort: { '_id.date': -1 } },
+        { $limit: 20 },
+      ]),
+    ]);
+
+    const revenue     = revenueAgg[0]?.total     || 0;
+    const prevRevenue = prevRevenueAgg[0]?.total  || 0;
+    const conversionRate = views > 0 ? ((cartAdds / views) * 100).toFixed(1) : 0;
+    const prevConversionRate = prevViews > 0 ? ((prevCartAdds / prevViews) * 100).toFixed(1) : 0;
+
+    res.json({
+      success: true,
+      summary: {
+        // Current
+        views, cartAdds, purchases, revenue,
+        discountSaved: revenueAgg[0]?.saved || 0,
+        conversionRate,
+        // Previous (for % change badges)
+        prevViews, prevCartAdds, prevPurchases, prevRevenue, prevConversionRate,
+        // Chart series
+        dailyRevenueSeries: dailyRevenueSeries.map(d => ({ date: d._id, value: d.revenue })),
+        dailyViewsSeries:   dailyViewsSeries.map(d => ({ date: d._id, value: d.count })),
+        // Tables
+        topBundles,
+        dailyStats,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+module.exports = router;

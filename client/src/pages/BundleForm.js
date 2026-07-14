@@ -1,0 +1,1997 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Spinner } from '@shopify/polaris';
+import { useNavigate, useParams } from 'react-router-dom';
+import { createBundle, getBundle, updateBundle, searchProducts } from '../api/bundles';
+import { useCurrency } from '../hooks/useCurrency';
+import {
+  IconHelpCircle, IconBack, IconChevron, IconSearch,
+  IconPlus, IconClose, IconTrash, IconInfo, IconSelect, IconBox,
+} from './BundleIcons';
+import { BUNDLE_TYPES } from './BundleIllustrations';
+import './BundleForm.css';
+
+// ── Constants ──────────────────────────────────────────────────────────────────
+const EMPTY_TIER = {
+  quantity: 2, discountType: 'percentage', discountValue: 10,
+  tierTitle: '', tierLabel: '', tierTag: '', badge: '',
+  selectedByDefault: false, allowExtra: false,
+};
+
+// ── Toggle ─────────────────────────────────────────────────────────────────────
+function Toggle({ on, onChange }) {
+  return (
+    <div
+      className={`bf-toggle ${on ? 'bf-toggle--on' : 'bf-toggle--off'}`}
+      onClick={() => onChange(!on)}
+      role="switch"
+      aria-checked={on}
+    >
+      <div className="bf-toggle__thumb" />
+    </div>
+  );
+}
+
+// ── SelectWrap ─────────────────────────────────────────────────────────────────
+function SelectWrap({ value, onChange, children, sm }) {
+  return (
+    <div className={`bf-select-wrap${sm ? ' bf-select-wrap--sm' : ''}`}>
+      <select value={value} onChange={onChange}>{children}</select>
+      <span className="bf-select-icon"><IconSelect /></span>
+    </div>
+  );
+}
+
+// ── ProductThumb ───────────────────────────────────────────────────────────────
+function ProductThumb({ image, size = 'md' }) {
+  return (
+    <div className={`bf-product-thumb${size === 'sm' ? ' bf-product-thumb--sm' : ''}`}>
+      {image
+        ? <img src={image} alt="" />
+        : <span className={`bf-thumb-emoji${size === 'sm' ? ' bf-thumb-emoji--sm' : ''}`}>📦</span>}
+    </div>
+  );
+}
+
+// ── ReAuthLink ─────────────────────────────────────────────────────────────────
+function ReAuthLink() {
+  const shop = localStorage.getItem('bb_shop') || new URLSearchParams(window.location.search).get('shop') || '';
+  const [status, setStatus] = useState('idle');
+  const [debug, setDebug]   = useState(null);
+
+  const checkStatus = async () => {
+    setStatus('checking');
+    setDebug(null);
+    try {
+      const res  = await fetch(`/api/shop/debug?shop=${shop}`);
+      const data = await res.json();
+      setDebug(data);
+    } catch (e) {
+      setDebug({ error: e.message });
+    } finally {
+      setStatus('idle');
+    }
+  };
+
+  const doReInstall = async () => {
+    setStatus('deactivating');
+    try { await fetch(`/api/shop/deactivate?shop=${shop}`, { method: 'POST' }); } catch (_) {}
+    const rootUrl = `${window.location.origin}/?shop=${shop}`;
+    try { window.top.location.href = rootUrl; return; } catch (_) {}
+    try { window.parent.location.href = rootUrl; return; } catch (_) {}
+    window.location.href = rootUrl;
+  };
+
+  return (
+    <div className="reauth">
+      <div className="reauth__btns">
+        <button
+          onClick={doReInstall}
+          disabled={status === 'deactivating'}
+          className="bf-btn bf-btn--danger"
+        >
+          {status === 'deactivating' ? 'Redirecting…' : 'Re-install app →'}
+        </button>
+        <button
+          onClick={checkStatus}
+          disabled={status === 'checking'}
+          className="bf-btn bf-btn--secondary bf-btn--sm-text"
+        >
+          {status === 'checking' ? 'Checking…' : 'Check status'}
+        </button>
+      </div>
+
+      {debug && (
+        <div className="reauth__debug">
+          {debug.error ? (
+            <span className="reauth__fail">Error: {debug.error}</span>
+          ) : (
+            <>
+              <div className="reauth__debug-row">
+                <strong>Products API:</strong>{' '}
+                {debug.productsApiOk
+                  ? <span className="reauth__ok">✓ Working — token has read_products</span>
+                  : <span className="reauth__fail">✗ Failed ({debug.productsStatus}) — {JSON.stringify(debug.productsError)}</span>}
+              </div>
+              <div className="reauth__debug-row">
+                <strong>Has read_products scope:</strong>{' '}
+                {debug.hasReadProducts
+                  ? <span className="reauth__ok">✓ Yes</span>
+                  : <span className="reauth__fail">✗ No — click "Re-install app" above</span>}
+              </div>
+              <div className="reauth__scopes">
+                <strong>Stored scopes:</strong> {debug.storedScope || '(none)'}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="reauth__note">
+        <strong>Note:</strong> Shopify development stores auto-approve installs without a permission
+        screen — that's normal. Click <strong>Check status</strong> first to see if your token
+        already has <code>read_products</code>. If not, click <strong>Re-install app</strong>.
+      </div>
+    </div>
+  );
+}
+
+// ── Accordion ──────────────────────────────────────────────────────────────────
+function Accordion({ title, children, defaultOpen = false, badge }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="accordion">
+      <button className="accordion__trigger" onClick={() => setOpen(!open)}>
+        <span className="accordion__title">
+          {title}
+          {badge && <span className="accordion__badge">{badge}</span>}
+        </span>
+        <IconChevron up={open} />
+      </button>
+      {open && <div className="accordion__body">{children}</div>}
+    </div>
+  );
+}
+
+// ── TypeCard ───────────────────────────────────────────────────────────────────
+function TypeCard({ type, onSelect }) {
+  const disabled = Boolean(type.comingSoon);
+  return (
+    <div
+      className={`type-card${disabled ? ' type-card--disabled' : ''}`}
+      onClick={!disabled ? onSelect : undefined}
+    >
+      <div className="type-card__illo">
+        <type.Illustration />
+      </div>
+      <div className="type-card__footer">
+        <div className="type-card__meta">
+          <span className="type-card__name">
+            {type.name}
+            {type.aiIcon && <span className="type-card__ai"> ✦</span>}
+          </span>
+          {type.badge && <span className="type-card__badge">{type.badge}</span>}
+          <button
+            className="type-card__help"
+            title={type.desc}
+            onClick={e => e.stopPropagation()}
+          >
+            <IconHelpCircle />
+          </button>
+        </div>
+        <button
+          className="type-card__sel"
+          onClick={!disabled ? onSelect : undefined}
+          disabled={disabled}
+        >
+          {disabled ? 'Coming soon' : 'Select'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── ProductPicker modal ────────────────────────────────────────────────────────
+function ProductPicker({ selectedIds, onAdd, onClose }) {
+  const [query,    setQuery]    = useState('');
+  const [results,  setResults]  = useState([]);
+  const [loading,  setLoading]  = useState(true);
+  const [apiError, setApiError] = useState(null);
+  const timer    = useRef(null);
+  const didMount = useRef(false);
+
+  const doSearch = useCallback(async (q) => {
+    setLoading(true);
+    setApiError(null);
+    try {
+      const res = await searchProducts(q);
+      setResults(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      const status  = err.response?.status;
+      const errCode = err.response?.data?.error;
+      if (status === 403 || errCode === 'REAUTH_REQUIRED') {
+        setApiError('REAUTH');
+      } else {
+        setApiError(err.response?.data?.message || err.response?.data?.error || 'Could not load products.');
+      }
+      setResults([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { doSearch(''); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!didMount.current) { didMount.current = true; return; }
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => doSearch(query), 400);
+    return () => clearTimeout(timer.current);
+  }, [query, doSearch]);
+
+  return (
+    <div className="picker-overlay" onClick={onClose}>
+      <div className="picker-modal" onClick={e => e.stopPropagation()}>
+        <div className="picker-header">
+          <span className="picker-header__title">Select products</span>
+          <button className="bf-btn--icon" onClick={onClose}><IconClose /></button>
+        </div>
+
+        <div className="picker-search">
+          <div className="picker-search__wrap">
+            <span className="picker-search__icon"><IconSearch /></span>
+            <input
+              autoFocus
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Search products…"
+              className="bf-input picker-search__input"
+            />
+          </div>
+        </div>
+
+        <div className="picker-results">
+          {loading && (
+            <div className="picker-loading">
+              <div className="picker-spinner" />
+              <div className="picker-loading__txt">Loading products…</div>
+            </div>
+          )}
+
+          {!loading && apiError === 'REAUTH' && (
+            <div className="picker-reauth">
+              <div className="picker-reauth__hd">
+                <div className="picker-reauth__icon">🔒</div>
+                <div>
+                  <div className="picker-reauth__title">Permission required</div>
+                  <div className="picker-reauth__desc">
+                    Your app's access token was installed before <strong>read_products</strong> permission was added.
+                    You need to re-authorize the app once to grant this permission.
+                  </div>
+                </div>
+              </div>
+              <div className="picker-reauth__steps">
+                <div className="picker-reauth__steps-title">Steps to fix:</div>
+                <ol>
+                  <li>Click <strong>"Re-authorize app"</strong> below</li>
+                  <li>Shopify will show an approval screen — click <strong>Install</strong></li>
+                  <li>You'll be redirected back to BundleBoost automatically</li>
+                  <li>Come back here and click <strong>"Select products"</strong> again</li>
+                </ol>
+              </div>
+              <ReAuthLink />
+            </div>
+          )}
+
+          {!loading && apiError && apiError !== 'REAUTH' && (
+            <div className="picker-generic-err">{apiError}</div>
+          )}
+
+          {!loading && !apiError && results.length === 0 && (
+            <div className="picker-empty">
+              {query ? `No products found for "${query}"` : 'No products found in your store.'}
+            </div>
+          )}
+
+          {results.map(p => {
+            const pid   = String(p.id);
+            const isSel = selectedIds.includes(pid);
+            const price = p.variants?.[0]?.price;
+            return (
+              <div
+                key={pid}
+                className={`picker-row${isSel ? ' picker-row--added' : ' picker-row--ptr'}`}
+                onClick={() => !isSel && onAdd(p)}
+              >
+                <div className="picker-row__thumb">
+                  {p.image?.src
+                    ? <img src={p.image.src} alt="" />
+                    : <span className="bf-thumb-emoji">📦</span>}
+                </div>
+                <div className="picker-row__info">
+                  <div className="picker-row__title">{p.title}</div>
+                  {price && <div className="picker-row__price">${parseFloat(price).toFixed(2)}</div>}
+                </div>
+                {isSel
+                  ? <span className="picker-row__added-lbl">Added ✓</span>
+                  : <button className="picker-row__add-btn">Add</button>}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="picker-footer">
+          <button className="bf-btn bf-btn--secondary" onClick={onClose}>Cancel</button>
+          <button className="bf-btn bf-btn--primary" onClick={onClose}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── TierRow ────────────────────────────────────────────────────────────────────
+function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove }) {
+  const noDiscount = tier.discountType === 'none';
+  return (
+    <div className="opt-card">
+      {/* header */}
+      <div className="opt-card__hd">
+        <span className="opt-card__label">OPTION {index + 1}</span>
+        {canRemove && (
+          <button className="bf-btn--icon opt-card__del" onClick={onRemove} title="Remove option">
+            <IconTrash />
+          </button>
+        )}
+      </div>
+
+      {/* row 1: Quantity | Discount type | Value */}
+      <div className="opt-card__body">
+        <div className="opt-card__row1">
+          <div className="opt-card__field">
+            <label className="bf-label--sm">Quantity</label>
+            <input
+              type="number" value={tier.quantity} min={1}
+              onChange={e => onChange('quantity', e.target.value)}
+              className="bf-input bf-input--sm"
+            />
+          </div>
+          <div className="opt-card__field opt-card__field--grow">
+            <label className="bf-label--sm">Discount type</label>
+            <SelectWrap sm value={tier.discountType} onChange={e => onChange('discountType', e.target.value)}>
+              <option value="none">No discount</option>
+              <option value="percentage">Percentage discount</option>
+              <option value="fixed">Fixed amount off</option>
+            </SelectWrap>
+          </div>
+          <div className="opt-card__field">
+            <label className="bf-label--sm">Value</label>
+            <div className="bf-input-sfx">
+              <input
+                type="number" value={noDiscount ? 0 : tier.discountValue} min={0}
+                disabled={noDiscount}
+                onChange={e => onChange('discountValue', e.target.value)}
+                className="bf-input bf-input--sm"
+              />
+              <span className="bf-input-sfx__text">
+                {tier.discountType === 'fixed' ? currency : '%'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* row 2: Title | Label | Badge */}
+        <div className="opt-card__row2">
+          <div className="opt-card__field opt-card__field--grow">
+            <label className="bf-label--sm">Title</label>
+            <input
+              value={tier.tierTitle || ''} placeholder={`Buy ${tier.quantity}`}
+              onChange={e => onChange('tierTitle', e.target.value)}
+              className="bf-input bf-input--sm"
+            />
+          </div>
+          <div className="opt-card__field opt-card__field--grow">
+            <label className="bf-label--sm">Label</label>
+            <input
+              value={tier.tierLabel || ''}
+              placeholder={tier.discountType === 'none' ? 'Standard' : `Save (discount)`}
+              onChange={e => onChange('tierLabel', e.target.value)}
+              className="bf-input bf-input--sm"
+            />
+          </div>
+          <div className="opt-card__field opt-card__field--grow">
+            <label className="bf-label--sm">Badge</label>
+            <input
+              value={tier.badge || ''}
+              placeholder="e.g. Most popular"
+              onChange={e => onChange('badge', e.target.value)}
+              className="bf-input bf-input--sm"
+            />
+          </div>
+        </div>
+
+        {/* checkboxes */}
+        <label className="opt-card__chk-row">
+          <input
+            type="checkbox" checked={!!tier.selectedByDefault}
+            onChange={e => onChange('selectedByDefault', e.target.checked)}
+            className="bf-checkbox"
+          />
+          <span className="opt-card__chk-lbl">Selected by default</span>
+        </label>
+        {isLast && (
+          <label className="opt-card__chk-row">
+            <input
+              type="checkbox" checked={!!tier.allowExtra}
+              onChange={e => onChange('allowExtra', e.target.checked)}
+              className="bf-checkbox"
+            />
+            <span className="opt-card__chk-lbl">Allow users to buy extra items with this discount option</span>
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── BundlePreview ──────────────────────────────────────────────────────────────
+function BundlePreview({ tiers, currency, products, name }) {
+  const defaultSel = tiers.findIndex(t => t.selectedByDefault);
+  const [selIdx, setSelIdx] = useState(defaultSel >= 0 ? defaultSel : 1 < tiers.length ? 1 : 0);
+  useEffect(() => {
+    const d = tiers.findIndex(t => t.selectedByDefault);
+    setSelIdx(d >= 0 ? d : Math.min(1, tiers.length - 1));
+  }, [tiers.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!tiers.length) return null;
+
+  const prod      = products[0];
+  const unitPrice = parseFloat(prod?.price || 10);
+
+  const calcNet = t => {
+    if (t.discountType === 'none' || !t.discountValue) return unitPrice * t.quantity;
+    if (t.discountType === 'percentage') return unitPrice * t.quantity * (1 - t.discountValue / 100);
+    return Math.max(0, unitPrice * t.quantity - t.discountValue);
+  };
+
+  const selTier = tiers[selIdx];
+
+  return (
+    <div className="vol-prev">
+      {/* Product hero */}
+      <div className="vol-prev__hero">
+        {prod?.image
+          ? <img src={prod.image} alt="" className="vol-prev__hero-img" />
+          : <div className="vol-prev__hero-empty">📦</div>}
+      </div>
+
+      {/* Product bar */}
+      <div className="vol-prev__bar">
+        <span className="vol-prev__bar-name">{prod?.title || 'Your Product'}</span>
+        <span className="vol-prev__bar-price">{currency}{unitPrice.toFixed(2)}</span>
+      </div>
+
+      {/* Widget */}
+      <div className="vol-prev__widget">
+        <div className="vol-prev__widget-title">{name || 'Buy more, Save more'}</div>
+
+        {tiers.map((t, i) => {
+          const net    = calcNet(t);
+          const gross  = unitPrice * t.quantity;
+          const isSel  = i === selIdx;
+          const hasBadge = t.badge || (tiers.length > 1 && i === tiers.length - 1 && !t.badge ? 'Most popular' : '');
+          const label  = t.tierLabel || (t.discountType === 'none' ? 'Standard' : t.discountType === 'percentage' ? `Save ${t.discountValue}%` : `Save ${currency}${t.discountValue}`);
+          const tName  = t.tierTitle || (t.allowExtra ? `Buy ${t.quantity}+` : `Buy ${t.quantity}`);
+          return (
+            <div
+              key={i}
+              className={`vol-prev__opt${isSel ? ' vol-prev__opt--sel' : ''}`}
+              onClick={() => setSelIdx(i)}
+            >
+              {hasBadge && <div className="vol-prev__badge">{hasBadge}</div>}
+              <div className="vol-prev__opt-inner">
+                <div className="vol-prev__opt-l">
+                  <div className={`vol-prev__radio${isSel ? ' vol-prev__radio--on' : ''}`}>
+                    {isSel && <div className="vol-prev__radio-dot" />}
+                  </div>
+                  <span className="vol-prev__opt-name">{tName}</span>
+                  <span className="vol-prev__opt-label">{label}</span>
+                </div>
+                <div className="vol-prev__opt-r">
+                  {net < gross && <span className="vol-prev__orig">{currency}{gross.toFixed(2)}</span>}
+                  <span className="vol-prev__price">{currency}{net.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        <button className="vol-prev__cta">
+          Add {selTier.allowExtra ? `${selTier.quantity}+` : selTier.quantity} to Cart
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── BOGO static phone mockups (template selection previews) ────────────────────
+function AddonsPhoneMock() {
+  const items = [
+    { label: 'AUX Audio Cable', icon: '🎧', on: true },
+    { label: 'Carrying Case',   icon: '👜', on: false },
+  ];
+  return (
+    <div className="bogo-phone">
+      <div className="bogo-phone__screen">
+        <div className="bogo-phone__hero">🔊</div>
+        <div className="bogo-phone__bar">
+          <span className="bogo-phone__bar-name">Speaker</span>
+          <span className="bogo-phone__bar-price">$100.00</span>
+        </div>
+        <div className="bogo-phone__content">
+          <div className="bogo-phone__sect-title">Buy One, Get Addons</div>
+          {items.map((item, i) => (
+            <div key={i} className={`bogo-addon ${item.on ? 'bogo-addon--on' : 'bogo-addon--off'}`}>
+              <div className="bogo-addon__row">
+                <div className={`bogo-addon__chk ${item.on ? 'bogo-addon__chk--on' : 'bogo-addon__chk--off'}`}>
+                  {item.on && '✓'}
+                </div>
+                <div className="bogo-addon__img">{item.icon}</div>
+                <div>
+                  <div className="bogo-addon__title">{item.label}</div>
+                  <div className="bogo-addon__price">+ $5.00 <s>$20.00</s></div>
+                </div>
+              </div>
+            </div>
+          ))}
+          <div className="bogo-phone__cta">Add to cart</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GiftPhoneMock() {
+  return (
+    <div className="bogo-phone">
+      <div className="bogo-phone__screen">
+        <div className="bogo-phone__hero">🔊</div>
+        <div className="bogo-phone__bar">
+          <span className="bogo-phone__bar-name">Speaker</span>
+          <span className="bogo-phone__bar-price">$100.00</span>
+        </div>
+        <div className="bogo-phone__content">
+          <div className="bogo-phone__sect-title">Buy more, Get Free Gift</div>
+          <div className="bogo-gift-opt bogo-gift-opt--plain">
+            <div className="bogo-gift-radio bogo-gift-radio--off" />
+            <span className="bogo-mock__qty">Buy 1</span>
+            <span className="bogo-mock__price">$100.00</span>
+          </div>
+          <div className="bogo-gift-opt bogo-gift-opt--active">
+            <div className="bogo-gift-opt__row">
+              <div className="bogo-gift-radio bogo-gift-radio--on">
+                <div className="bogo-gift-radio__dot" />
+              </div>
+              <span className="bogo-mock__lbl">Buy 2, Get A Power Bank</span>
+              <span className="bogo-mock__price">$200.00</span>
+            </div>
+            <div className="bogo-gift-card">
+              <div className="bogo-gift-card__img">🔋</div>
+              <span className="bogo-gift-card__name">Power Bank</span>
+              <div>
+                <div className="bogo-gift-card__free">Free</div>
+                <div className="bogo-gift-card__orig">$100.00</div>
+              </div>
+            </div>
+          </div>
+          <div className="bogo-phone__cta">Add to cart</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── BogoLivePreview ────────────────────────────────────────────────────────────
+function BogoLivePreview({ bogoTemplate, triggerProducts, rewardProducts, currency }) {
+  const trigger      = triggerProducts[0];
+  const triggerPrice = trigger?.price ? `${currency}${Number(trigger.price).toFixed(2)}` : null;
+  const triggerTitle = trigger?.title || 'Your product';
+
+  const PhoneShell = ({ children }) => (
+    <div className="blp">
+      <div className="blp__screen">
+        <div className={`blp__hero${trigger?.image ? '' : ' blp__hero--empty'}`}>
+          {trigger?.image ? <img src={trigger.image} alt="" /> : '📦'}
+        </div>
+        <div className="blp__bar">
+          <span className="blp__bar-title">{triggerTitle}</span>
+          {triggerPrice && <span className="blp__bar-price">{triggerPrice}</span>}
+        </div>
+        <div className="blp__content">{children}</div>
+      </div>
+    </div>
+  );
+
+  if (bogoTemplate === 'addons') {
+    const rewards = rewardProducts.length
+      ? rewardProducts
+      : [{ title: 'Addon product 1', price: 0 }, { title: 'Addon product 2', price: 0 }];
+    return (
+      <PhoneShell>
+        <div className="blp__sect-title">Buy One, Get Addons</div>
+        {rewards.slice(0, 3).map((r, i) => (
+          <div key={i} className={`blp-addon ${i === 0 ? 'blp-addon--on' : 'blp-addon--off'}`}>
+            <div className="blp-addon__row">
+              <div className={`blp-addon__chk ${i === 0 ? 'blp-addon__chk--on' : 'blp-addon__chk--off'}`}>
+                {i === 0 && '✓'}
+              </div>
+              {r.image
+                ? <img src={r.image} alt="" className="blp-addon__thumb" />
+                : <div className="blp-addon__thumb blp-addon__thumb--empty">📦</div>}
+              <div className="blp__addon-info">
+                <div className="blp-addon__title">{r.title}</div>
+                <div className="blp-addon__price">
+                  {r.price > 0 ? `+ ${currency}${Number(r.price).toFixed(2)}` : '+ Free'}
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+        <div className="blp__cta">Add to cart</div>
+      </PhoneShell>
+    );
+  }
+
+  // Gift template
+  const gift      = rewardProducts[0];
+  const giftTitle = gift?.title || 'Free gift';
+  const giftPrice = gift?.price ? `${currency}${Number(gift.price).toFixed(2)}` : null;
+  return (
+    <PhoneShell>
+      <div className="blp__sect-title">Buy more, Get Free Gift</div>
+      <div className="blp-gift-opt blp-gift-opt--plain">
+        <div className="blp-gift-radio blp-gift-radio--off" />
+        <span className="blp__buy-label">Buy 1{triggerPrice ? ` — ${triggerPrice}` : ''}</span>
+      </div>
+      <div className="blp-gift-opt blp-gift-opt--active">
+        <div className="blp-gift-opt__row">
+          <div className="blp-gift-radio blp-gift-radio--on">
+            <div className="blp-gift-radio__dot" />
+          </div>
+          <span className="blp__gift-label">Buy 2, Get gift free</span>
+        </div>
+        {gift ? (
+          <div className="blp-gift-card">
+            {gift.image
+              ? <img src={gift.image} alt="" className="blp-gift-card__thumb" />
+              : <div className="blp-gift-card__thumb blp-gift-card__thumb--empty">📦</div>}
+            <span className="blp-gift-card__name">{giftTitle}</span>
+            <div className="blp__gift-actions">
+              <div className="blp-gift-card__free">Free</div>
+              {giftPrice && <div className="blp-gift-card__orig">{giftPrice}</div>}
+            </div>
+          </div>
+        ) : (
+          <div className="blp-gift-placeholder">Select reward product →</div>
+        )}
+      </div>
+      <div className="blp__cta">Add to cart</div>
+    </PhoneShell>
+  );
+}
+
+// ── BogoTemplateStep ───────────────────────────────────────────────────────────
+function BogoTemplateStep({ selected, onSelect, onBack }) {
+  const templates = [
+    { id: 'addons', title: 'Buy one, get addons',     mock: <AddonsPhoneMock /> },
+    { id: 'gift',   title: 'Buy more, get free gift', mock: <GiftPhoneMock /> },
+  ];
+  return (
+    <div className="bf-page">
+      <div className="bf-header bf-header--nav">
+        <button className="bf-back-btn" onClick={onBack}>
+          <IconBack /> Create BOGO
+        </button>
+      </div>
+      <div className="bf-container--mid">
+        <div className="bts__hd">
+          <h1 className="bts__h1">Select template</h1>
+          <p className="bts__sub">You can fully customize a template in the next steps</p>
+        </div>
+        <div className="bts__grid">
+          {templates.map(t => (
+            <div
+              key={t.id}
+              className={`bts-card${selected === t.id ? ' bts-card--sel' : ''}`}
+              onClick={() => onSelect(t.id)}
+            >
+              <div className="bts-card__label">{t.title}</div>
+              <div className="bts-card__mock">{t.mock}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── BOGO form sections ─────────────────────────────────────────────────────────
+function BogoBuySection({ triggerType, onTriggerTypeChange, products, onOpenPicker, onRemove }) {
+  const isAll = triggerType === 'all';
+  return (
+    <div className="bogo-sec">
+      <div className={`bogo-sec__hd${products.length ? ' bogo-sec__hd--sep' : ''}`}>
+        <div className="bogo-sec__title">Customer buys (X)</div>
+        <div className="bogo-sec__sub">The offer is triggered for…</div>
+        <div className="bogo-radios">
+          {[
+            { v: 'all',      l: 'All products' },
+            { v: 'group',    l: 'Group of products' },
+            { v: 'specific', l: 'Specific product' },
+          ].map(opt => (
+            <label key={opt.v} className="bogo-radio-lbl">
+              <input
+                type="radio" name="bogo_trigger" value={opt.v}
+                checked={triggerType === opt.v}
+                onChange={() => onTriggerTypeChange(opt.v)}
+              />
+              {opt.l}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {products.length > 0 && (
+        <div className="bogo-sec__prods">
+          {products.map(p => (
+            <div key={p.productId} className="bf-product-row bf-product-row--sm">
+              <ProductThumb image={p.image} size="sm" />
+              <div className="bf-product-info">
+                <div className="bf-product-title">{p.title}</div>
+              </div>
+              <button className="bf-btn--icon" onClick={() => onRemove(p.productId)}><IconClose /></button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="bogo-sec__foot">
+        <button
+          className={`bf-btn bf-btn--full ${isAll ? 'bogo-buy-btn--all' : 'bogo-buy-btn--active'}`}
+          disabled={isAll}
+          onClick={onOpenPicker}
+        >
+          <IconPlus />
+          {isAll ? 'Applied to all products' : products.length ? 'Change products' : '+ Select products'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BogoGetSection({ products, onOpenPicker, onRemove }) {
+  return (
+    <div className="bogo-sec">
+      <div className={`bogo-sec__hd${products.length ? ' bogo-sec__hd--sep' : ''}`}>
+        <div className="bogo-sec__title">Customer gets (Y)</div>
+        <div className="bogo-sec__sub--sm">Select the reward products the customer receives.</div>
+      </div>
+
+      {products.length > 0 && (
+        <div className="bogo-sec__prods">
+          {products.map(p => (
+            <div key={p.productId} className="bf-product-row bf-product-row--sm">
+              <ProductThumb image={p.image} size="sm" />
+              <div className="bf-product-info">
+                <div className="bf-product-title">{p.title}</div>
+                {p.price > 0 && <div className="bf-product-price">${p.price?.toFixed(2)}</div>}
+              </div>
+              <button className="bf-btn--icon" onClick={() => onRemove(p.productId)}><IconClose /></button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="bogo-sec__foot">
+        <button className="bf-btn bf-btn--primary bf-btn--full" onClick={onOpenPicker}>
+          <IconPlus /> {products.length ? 'Add more products' : '+ Select products'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function BogoDiscountSection({ discountType, discountValue, currency, onChange }) {
+  const isFree = discountType === 'free';
+  return (
+    <div className="bogo-sec">
+      <div className="bogo-sec__hd">
+        <div className="bogo-sec__title bogo-sec__title--mb">Discount</div>
+        <div className={`bogo-disc-grid ${isFree ? 'bogo-disc-grid--one' : 'bogo-disc-grid--two'}`}>
+          <div>
+            <label className="bf-label">Type</label>
+            <SelectWrap value={discountType} onChange={e => onChange('discountType', e.target.value)}>
+              <option value="percentage">Percentage</option>
+              <option value="fixed">Fixed amount</option>
+              <option value="free">Free</option>
+            </SelectWrap>
+          </div>
+          {!isFree && (
+            <div>
+              <label className="bf-label">Value</label>
+              <div className="bf-input-sfx">
+                <input
+                  type="number"
+                  value={discountValue}
+                  min={0}
+                  onChange={e => onChange('discountValue', Number(e.target.value))}
+                  className="bf-input"
+                />
+                <span className="bf-input-sfx__text">
+                  {discountType === 'percentage' ? '%' : currency}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+        {isFree && (
+          <div className="bogo-free-note">✓ Y products will be given at 100% discount (completely free)</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BogoSelectionRules({ selectionRule, onChange }) {
+  const [selTypeOpen, setSelTypeOpen] = useState(false);
+  const [preselOpen,  setPreselOpen]  = useState(false);
+  const accordions = [
+    { label: 'Selection type',    open: selTypeOpen, toggle: () => setSelTypeOpen(v => !v), desc: 'Configure how customers select their reward items.' },
+    { label: 'Preselected items', open: preselOpen,  toggle: () => setPreselOpen(v => !v),  desc: 'Choose which Y items are pre-checked when the offer is triggered.' },
+  ];
+  return (
+    <div className="bogo-sec">
+      <div className="bogo-sec__hd bogo-sec__hd--sep">
+        <div className="bogo-sec__title bogo-sec__title--mb">Selection rules</div>
+        <div className="bogo-radios">
+          {[
+            { v: 'choose',   l: 'Customers can choose among the Y items' },
+            { v: 'required', l: 'Customers are required to add all the Y items' },
+          ].map(opt => (
+            <label key={opt.v} className="bogo-radio-lbl">
+              <input
+                type="radio" name="bogo_sel" value={opt.v}
+                checked={selectionRule === opt.v}
+                onChange={() => onChange(opt.v)}
+              />
+              {opt.l}
+            </label>
+          ))}
+        </div>
+      </div>
+      {accordions.map(item => (
+        <div key={item.label} className="bogo-acc-row">
+          <button className="bogo-acc-row__trigger" onClick={item.toggle}>
+            <span className="bogo-acc-row__label">{item.label}</span>
+            <span className="bogo-acc-row__icon">{item.open ? '−' : '+'}</span>
+          </button>
+          {item.open && <div className="bogo-acc-row__body">{item.desc}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Shared alert block ─────────────────────────────────────────────────────────
+function Alerts({ error, onClearError, success }) {
+  if (!error && !success) return null;
+  return (
+    <div className="bf-alerts">
+      {error && (
+        <div className="bf-alert bf-alert--error">
+          {error}
+          <button className="bf-btn--icon bf-btn--icon-danger" onClick={onClearError}><IconClose /></button>
+        </div>
+      )}
+      {success && <div className="bf-alert bf-alert--success">✓ Bundle saved! Redirecting…</div>}
+    </div>
+  );
+}
+
+// ── TutorialBanner ────────────────────────────────────────────────────────────
+function TutorialBanner({ bundleName }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div className="tut-banner">
+      <div className="tut-banner__thumb">
+        <div className="tut-banner__play">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <circle cx="14" cy="14" r="14" fill="#FF0000"/>
+            <polygon points="11,9 21,14 11,19" fill="white"/>
+          </svg>
+        </div>
+        <div className="tut-banner__thumb-txt">
+          How to create a<br/>
+          <span className="tut-banner__highlight">{bundleName} <span className="tut-banner__offer">offer</span></span>
+        </div>
+      </div>
+      <div className="tut-banner__body">
+        <div className="tut-banner__title">Watch the video to learn how to create a {bundleName}</div>
+        <div className="tut-banner__desc">A quick walkthrough of the {bundleName} creation flow and options.</div>
+        <button className="bf-btn bf-btn--secondary tut-banner__btn">▶ Watch tutorial</button>
+      </div>
+      <button className="tut-banner__close bf-btn--icon" onClick={() => setDismissed(true)}>···</button>
+    </div>
+  );
+}
+
+// ── PresentationCards ─────────────────────────────────────────────────────────
+const PRES_OPTS = [
+  {
+    id:    'bundle',
+    label: 'Bundle splits into items',
+    sub:   'Cart transform',
+    Diagram: () => (
+      <div className="pres-diag">
+        <div className="pres-diag__row pres-diag__row--head">
+          <div className="pres-diag__icon pres-diag__icon--box" />
+          <span className="pres-diag__name">Bundle</span>
+          <span className="pres-diag__orig">$200.00</span>
+          <span className="pres-diag__price">$100.00</span>
+        </div>
+        <div className="pres-diag__row pres-diag__row--child">
+          <span className="pres-diag__arrow">↳</span>
+          <span className="pres-diag__child-lbl">1x Product A</span>
+        </div>
+        <div className="pres-diag__row pres-diag__row--child">
+          <span className="pres-diag__arrow">↳</span>
+          <span className="pres-diag__child-lbl">1x Product B</span>
+        </div>
+      </div>
+    ),
+  },
+  {
+    id:    'separate',
+    label: 'Separate line items',
+    sub:   'Multi BAP',
+    Diagram: () => (
+      <div className="pres-diag">
+        <div className="pres-diag__row">
+          <div className="pres-diag__icon pres-diag__icon--shirt" />
+          <span className="pres-diag__name">Product A</span>
+          <span className="pres-diag__orig">$50.00</span>
+          <span className="pres-diag__price">$25.00</span>
+        </div>
+        <div className="pres-diag__row">
+          <div className="pres-diag__icon pres-diag__icon--pants" />
+          <span className="pres-diag__name">Product B</span>
+          <span className="pres-diag__orig">$150.00</span>
+          <span className="pres-diag__price">$75.00</span>
+        </div>
+      </div>
+    ),
+  },
+  {
+    id:    'single',
+    label: 'Single product',
+    sub:   'Single BAP',
+    Diagram: () => (
+      <div className="pres-diag">
+        <div className="pres-diag__row">
+          <div className="pres-diag__icon pres-diag__icon--box" />
+          <span className="pres-diag__name">Bundle</span>
+          <span className="pres-diag__orig">$200.00</span>
+          <span className="pres-diag__price">$100.00</span>
+        </div>
+      </div>
+    ),
+  },
+];
+
+function PresentationCards({ value, onChange }) {
+  return (
+    <div className="pres-cards">
+      {PRES_OPTS.map(opt => {
+        const sel = value === opt.id;
+        return (
+          <div
+            key={opt.id}
+            className={`pres-card${sel ? ' pres-card--sel' : ''}`}
+            onClick={() => onChange(opt.id)}
+          >
+            <div className="pres-card__top">
+              <div className={`pres-card__radio${sel ? ' pres-card__radio--sel' : ''}`}>
+                {sel && <div className="pres-card__dot" />}
+              </div>
+              <span className="pres-card__label">{opt.label}</span>
+            </div>
+            <opt.Diagram />
+            <div className="pres-card__foot">
+              {opt.sub} <IconInfo />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── FixedBundlePreview ────────────────────────────────────────────────────────
+function FixedBundlePreview({ products, currency, discType, discValue, name }) {
+  const total = products.reduce((s, p) => s + parseFloat(p.price || 0) * (p.quantity || 1), 0);
+  const disc  = discType === 'percentage'
+    ? total * (discValue / 100)
+    : Math.min(discValue, total);
+  const net   = total - disc;
+
+  return (
+    <div className="fp-prev">
+      <div className="fp-prev__title">{name || 'Bundle Product'}</div>
+      <div className="fp-prev__price-row">
+        {disc > 0 && <span className="fp-prev__orig">{currency}{total.toFixed(2)}</span>}
+        <span className="fp-prev__net">{currency}{net.toFixed(2)}</span>
+      </div>
+      <div className="fp-prev__items">
+        {products.map(p => (
+          <div key={p.productId} className="fp-prev__item">
+            <div className="fp-prev__item-thumb">
+              {p.image
+                ? <img src={p.image} alt="" />
+                : <span className="bf-thumb-emoji bf-thumb-emoji--sm">📦</span>}
+            </div>
+            <span className="fp-prev__item-name">{p.title}</span>
+            <span className="fp-prev__item-price">{currency}{parseFloat(p.price || 0).toFixed(2)}</span>
+          </div>
+        ))}
+      </div>
+      {products.length === 0 && (
+        <div className="fp-prev__empty">Add products to see preview</div>
+      )}
+    </div>
+  );
+}
+
+// ── Main component ─────────────────────────────────────────────────────────────
+export default function BundleForm() {
+  const navigate  = useNavigate();
+  const { id }    = useParams();
+  const isEditing = Boolean(id);
+  const currency  = useCurrency();
+
+  // UI state
+  const [step,          setStep]          = useState(isEditing ? 2 : 1);
+  const [loading,       setLoading]       = useState(isEditing);
+  const [saving,        setSaving]        = useState(false);
+  const [error,         setError]         = useState(null);
+  const [success,       setSuccess]       = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pickerOpen,    setPickerOpen]    = useState(false);
+  const [showOnPage,    setShowOnPage]    = useState(true);
+
+  // Bundle fields
+  const [title,         setTitle]         = useState('');
+  const [bundleType,    setBundleType]    = useState('volume');
+  const [discountCode,  setDiscountCode]  = useState('');
+  const [isActive,      setIsActive]      = useState(true);
+  const [presentation,  setPresentation]  = useState('separate');
+  const [products,      setProducts]      = useState([]);
+  const [discountTiers, setDiscountTiers] = useState([{ ...EMPTY_TIER }]);
+
+  // BOGO-specific
+  const [bogoTemplate,      setBogoTemplate]      = useState('addons');
+  const [triggerType,       setTriggerType]       = useState('specific');
+  const [triggerProducts,   setTriggerProducts]   = useState([]);
+  const [rewardProducts,    setRewardProducts]    = useState([]);
+  const [bogoDiscountType,  setBogoDiscountType]  = useState('free');
+  const [bogoDiscountValue, setBogoDiscountValue] = useState(0);
+  const [bogoSelRule,       setBogoSelRule]       = useState('choose');
+  const [pickerTarget,      setPickerTarget]      = useState(null);
+  const [bogoDisplayTitle,  setBogoDisplayTitle]  = useState('Buy X Get Y');
+  const [bogoSubtitle,      setBogoSubtitle]      = useState('');
+
+  // Fixed bundle specific
+  const [fixedDiscType,  setFixedDiscType]  = useState('percentage');
+  const [fixedDiscValue, setFixedDiscValue] = useState(10);
+
+  // Volume / general advanced state
+  const [appliesToType,    setAppliesToType]    = useState('all');
+  const [bundleDisplayTitle, setBundleDisplayTitle] = useState('');
+  const [variantsAllowed,  setVariantsAllowed]  = useState(false);
+  const [variantSelector,  setVariantSelector]  = useState('dropdown');
+  const [discountLabelText, setDiscountLabelText] = useState('BUNDLE');
+  const [showPricePerItem, setShowPricePerItem] = useState(false);
+  const [hideCompareAt,    setHideCompareAt]    = useState(false);
+  const [startDate,        setStartDate]        = useState('');
+  const [startTime,        setStartTime]        = useState('');
+  const [hasEndTime,       setHasEndTime]       = useState(false);
+  const [publishOnPos,     setPublishOnPos]     = useState(false);
+
+  // ── Load bundle on edit ──────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!isEditing) return;
+    getBundle(id)
+      .then(res => {
+        const b = res.data.bundle;
+        setTitle(b.name || b.title || '');
+        setBundleType(b.bundleType || 'volume');
+        setDiscountCode(b.discountCode || '');
+        setIsActive(b.isActive !== false);
+        setPresentation(b.cartPresentation || 'separate');
+        setProducts(b.products || []);
+        setDiscountTiers(b.discountTiers?.length ? b.discountTiers : [{ ...EMPTY_TIER }]);
+        if (b.bundleType === 'bogo') {
+          setBogoTemplate(b.bogoTemplate || 'addons');
+          setTriggerType(b.triggerType || 'specific');
+          setTriggerProducts(b.triggerProducts || []);
+          setRewardProducts(b.rewardProducts || []);
+          setBogoDiscountType(b.bogoDiscountType || 'free');
+          setBogoDiscountValue(b.bogoDiscountValue ?? 0);
+          setBogoSelRule(b.bogoSelRule || 'choose');
+          setBogoDisplayTitle(b.bogoDisplayTitle || 'Buy X Get Y');
+          setBogoSubtitle(b.bogoSubtitle || '');
+        }
+      })
+      .catch(() => setError('Failed to load bundle'))
+      .finally(() => setLoading(false));
+  }, [id, isEditing]);
+
+  // ── Product helpers ──────────────────────────────────────────────────────────
+  const shapeProduct = (p, fromGid = false) => {
+    const numId   = fromGid ? p.id.replace('gid://shopify/Product/', '') : String(p.id);
+    const variant = p.variants?.[0];
+    const varId   = fromGid
+      ? variant?.id?.replace('gid://shopify/ProductVariant/', '') || ''
+      : variant ? String(variant.id) : '';
+    return {
+      productId: numId,
+      variantId: varId,
+      title:     p.title,
+      price:     variant ? parseFloat(variant.price) : 0,
+      quantity:  1,
+      image:     p.images?.[0]?.originalSrc || p.image?.src || '',
+    };
+  };
+
+  const openProductPicker = async () => {
+    if (typeof window.shopify?.resourcePicker !== 'function') { setPickerOpen(true); return; }
+    try {
+      const selected = await window.shopify.resourcePicker({
+        type: 'product', multiple: true,
+        selectionIds: products.map(p => ({ id: `gid://shopify/Product/${p.productId}` })),
+      });
+      if (!selected) return;
+      selected.forEach(p => {
+        const shaped = shapeProduct(p, true);
+        if (!products.find(x => x.productId === shaped.productId))
+          setProducts(prev => [...prev, shaped]);
+      });
+    } catch {
+      setPickerOpen(true);
+    }
+  };
+
+  const addProduct    = p => {
+    const shaped = shapeProduct(p);
+    if (!products.find(x => x.productId === shaped.productId))
+      setProducts(prev => [...prev, shaped]);
+  };
+  const removeProduct = pid     => setProducts(prev => prev.filter(p => p.productId !== pid));
+  const updateProdQty = (pid, q) => setProducts(prev => prev.map(p => p.productId === pid ? { ...p, quantity: Math.max(1, Number(q)) } : p));
+
+  // ── BOGO product picker ──────────────────────────────────────────────────────
+  const openBogoPicker = async target => {
+    const current = target === 'trigger' ? triggerProducts : rewardProducts;
+    const setter  = target === 'trigger' ? setTriggerProducts : setRewardProducts;
+    if (typeof window.shopify?.resourcePicker !== 'function') {
+      setPickerTarget(target); setPickerOpen(true); return;
+    }
+    try {
+      const selected = await window.shopify.resourcePicker({
+        type: 'product', multiple: true,
+        selectionIds: current.map(p => ({ id: `gid://shopify/Product/${p.productId}` })),
+      });
+      if (!selected) return;
+      setter(prev => {
+        const next = [...prev];
+        selected.forEach(p => {
+          const shaped = shapeProduct(p, true);
+          if (!next.find(x => x.productId === shaped.productId)) next.push(shaped);
+        });
+        return next;
+      });
+    } catch {
+      setPickerTarget(target); setPickerOpen(true);
+    }
+  };
+
+  const addBogoProduct = (target, p) => {
+    const setter = target === 'trigger' ? setTriggerProducts : setRewardProducts;
+    const shaped = shapeProduct(p);
+    setter(prev => prev.find(x => x.productId === shaped.productId) ? prev : [...prev, shaped]);
+  };
+
+  const removeBogoProduct = (target, pid) => {
+    const setter = target === 'trigger' ? setTriggerProducts : setRewardProducts;
+    setter(prev => prev.filter(p => p.productId !== pid));
+  };
+
+  // ── Tier helpers ─────────────────────────────────────────────────────────────
+  const addTier = () => {
+    const last = discountTiers[discountTiers.length - 1];
+    setDiscountTiers(prev => [
+      ...prev.map(t => ({ ...t, allowExtra: false })), // clear allowExtra from previous last
+      {
+        quantity:          (last?.quantity || 2) + 1,
+        discountType:      'percentage',
+        discountValue:     Math.min((last?.discountValue || 10) + 10, 60),
+        tierTitle: '', tierLabel: '', tierTag: '', badge: '',
+        selectedByDefault: false, allowExtra: false,
+      },
+    ]);
+  };
+  const removeTier = i => setDiscountTiers(prev => prev.filter((_, idx) => idx !== i));
+  const updateTier = (i, f, v) => setDiscountTiers(prev => {
+    const u = [...prev];
+    const numFields  = ['quantity', 'discountValue'];
+    const boolFields = ['selectedByDefault', 'allowExtra'];
+    u[i] = { ...u[i], [f]: numFields.includes(f) ? Number(v) : boolFields.includes(f) ? Boolean(v) : v };
+    return u;
+  });
+
+  // ── Save ─────────────────────────────────────────────────────────────────────
+  const handleSubmit = async () => {
+    if (!title.trim()) return setError('Bundle name is required');
+    if (bundleType !== 'bogo' && !discountTiers.length) return setError('At least one discount tier is required');
+    setSaving(true); setError(null);
+    try {
+      const payload = {
+        title, name: title, bundleType,
+        discountCode: discountCode.trim(),
+        isActive,
+        cartPresentation: presentation,
+        ...(bundleType === 'bogo'
+          ? { triggerProducts, rewardProducts, bogoTemplate, triggerType, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle }
+          : { discountTiers, products }),
+      };
+      isEditing ? await updateBundle(id, payload) : await createBundle(payload);
+      setSuccess(true);
+      setTimeout(() => navigate('/bundles'), 1500);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to save bundle');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // ── Loading ──────────────────────────────────────────────────────────────────
+  if (loading) {
+    return (
+      <div className="bf-spinner-center">
+        <Spinner size="large" />
+      </div>
+    );
+  }
+
+  // ── Step 1: Choose bundle type ───────────────────────────────────────────────
+  if (step === 1) return (
+    <div className="bf-page">
+      <div className="bf-header bf-header--nav">
+        <button className="bf-back-btn" onClick={() => navigate('/bundles')}>
+          <IconBack /> Bundles
+        </button>
+        <span className="bf-breadcrumb__sep">/</span>
+        <span className="bf-breadcrumb__label">Create bundle</span>
+      </div>
+      <div className="bf-container--wide">
+        <div className="type-select__hd">
+          <h1 className="type-select__h1">Choose your bundle type</h1>
+          <p className="type-select__sub">Select how you want to offer discounts to your customers</p>
+        </div>
+        <div className="type-select__grid">
+          {BUNDLE_TYPES.map(type => (
+            <TypeCard
+              key={type.id}
+              type={type}
+              onSelect={() => { setBundleType(type.id); setStep(type.id === 'bogo' ? 1.5 : 2); }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+
+  // ── Step 1.5: BOGO template selection ───────────────────────────────────────
+  if (step === 1.5) return (
+    <BogoTemplateStep
+      selected={bogoTemplate}
+      onSelect={t => { setBogoTemplate(t); setStep(2); }}
+      onBack={() => setStep(1)}
+    />
+  );
+
+  // ── Step 2 (BOGO): configure BOGO ───────────────────────────────────────────
+  if (step === 2 && bundleType === 'bogo') {
+    const bogoPickerCurrent = pickerTarget === 'trigger' ? triggerProducts : rewardProducts;
+    return (
+      <div className="bf-page">
+        {pickerOpen && (
+          <ProductPicker
+            selectedIds={bogoPickerCurrent.map(p => p.productId)}
+            onAdd={p => addBogoProduct(pickerTarget, p)}
+            onClose={() => { setPickerOpen(false); setPickerTarget(null); }}
+          />
+        )}
+
+        <div className="bf-header">
+          <div className="bf-header__left">
+            <button className="bf-back-btn" onClick={() => setStep(1.5)}><IconBack /></button>
+            <span className="bf-header__title">Create Buy X Get Y</span>
+          </div>
+          <div className="bf-header__right">
+            <button className="bf-btn bf-btn--secondary" onClick={() => navigate('/bundles')}>Discard</button>
+            <button className="bf-btn bf-btn--primary" disabled={saving} onClick={handleSubmit}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+
+        <Alerts error={error} onClearError={() => setError(null)} success={success} />
+
+        <div className="bf-container bf-grid">
+          <div>
+            <BogoBuySection
+              triggerType={triggerType}
+              onTriggerTypeChange={setTriggerType}
+              products={triggerProducts}
+              onOpenPicker={() => openBogoPicker('trigger')}
+              onRemove={pid => removeBogoProduct('trigger', pid)}
+            />
+            <BogoGetSection
+              products={rewardProducts}
+              onOpenPicker={() => openBogoPicker('reward')}
+              onRemove={pid => removeBogoProduct('reward', pid)}
+            />
+            <BogoDiscountSection
+              discountType={bogoDiscountType}
+              discountValue={bogoDiscountValue}
+              currency={currency}
+              onChange={(field, val) => field === 'discountType' ? setBogoDiscountType(val) : setBogoDiscountValue(val)}
+            />
+            <BogoSelectionRules selectionRule={bogoSelRule} onChange={setBogoSelRule} />
+
+            <div className="bf-card">
+              <div className="bf-card__header">
+                <div className="bf-card__title">Details</div>
+              </div>
+              <div className="bf-card__body bf-card__body--rows">
+                <div className="bf-form-row">
+                  <label className="bf-label">Title</label>
+                  <div className="bf-input-counted">
+                    <input
+                      value={bogoDisplayTitle} maxLength={255}
+                      onChange={e => setBogoDisplayTitle(e.target.value)}
+                      placeholder="e.g. Buy X Get Y"
+                      className="bf-input"
+                    />
+                    <span className="bf-input-count">{bogoDisplayTitle.length}/255</span>
+                  </div>
+                </div>
+                <div className="bf-form-row">
+                  <label className="bf-label">Subtitle</label>
+                  <div className="bf-input-counted">
+                    <input
+                      value={bogoSubtitle} maxLength={255}
+                      onChange={e => setBogoSubtitle(e.target.value)}
+                      placeholder="e.g. Add eligible items to unlock your reward"
+                      className="bf-input"
+                    />
+                    <span className="bf-input-count">{bogoSubtitle.length}/255</span>
+                  </div>
+                </div>
+                <div className="bf-form-row">
+                  <label className="bf-label">Name</label>
+                  <input
+                    value={title}
+                    onChange={e => setTitle(e.target.value)}
+                    placeholder="e.g. Buy one get one free"
+                    className="bf-input"
+                  />
+                  <p className="bf-help">This name is only visible to you. It helps you identify the bundle.</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bf-card">
+              <div className="bf-card__header">
+                <div className="bf-card__title">Markets</div>
+              </div>
+              <div className="bf-card__body">
+                <p className="bf-help bf-help--mb12">
+                  Check your bundle setup in Markets. Contact support if you have questions.
+                </p>
+                <button
+                  className="bf-btn bf-btn--secondary"
+                  onClick={() => window.open('mailto:support@bundleboost.app', '_blank')}
+                >
+                  Contact support
+                </button>
+              </div>
+            </div>
+
+            <div className="bf-card">
+              <div className="bf-card__row">
+                <div>
+                  <div className="bf-setting-label">Display on your shop</div>
+                  <div className="bf-setting-sub">Show this offer on product pages</div>
+                </div>
+                <Toggle on={showOnPage} onChange={setShowOnPage} />
+              </div>
+            </div>
+          </div>
+
+          <div className="bf-grid__sidebar">
+            <div className="sidebar-card">
+              <div className="sidebar-card__title">Status</div>
+              <div className="bf-status-row">
+                <Toggle on={isActive} onChange={setIsActive} />
+                <span className="bf-status-text">{isActive ? 'Active' : 'Inactive'}</span>
+              </div>
+              <p className="bf-help">{isActive ? 'Bundle will be visible to customers.' : 'Bundle is hidden from customers.'}</p>
+            </div>
+
+            <div className="sidebar-preview">
+              <div className="sidebar-preview__hd">
+                <span className="sidebar-preview__title">Preview</span>
+              </div>
+              <div className="sidebar-preview__body">
+                <BogoLivePreview
+                  bogoTemplate={bogoTemplate}
+                  triggerProducts={triggerProducts}
+                  rewardProducts={rewardProducts}
+                  currency={currency}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Step 2: Standard bundle config ──────────────────────────────────────────
+  const selType = BUNDLE_TYPES.find(t => t.id === bundleType) || BUNDLE_TYPES[0];
+
+  // Shared header + alerts wrapper
+  const PageShell = ({ children }) => (
+    <div className="bf-page">
+      {pickerOpen && (
+        <ProductPicker
+          selectedIds={products.map(p => p.productId)}
+          onAdd={addProduct}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
+      <div className="bf-header">
+        <div className="bf-header__left">
+          {!isEditing && (
+            <button className="bf-back-btn" onClick={() => setStep(1)}><IconBack /></button>
+          )}
+          <span className="bf-header__title">
+            {isEditing ? 'Edit bundle' : `Create ${selType.name}`}
+          </span>
+        </div>
+        <div className="bf-header__right">
+          <button className="bf-btn bf-btn--secondary" onClick={() => navigate('/bundles')}>Discard</button>
+          <button className="bf-btn bf-btn--primary" disabled={saving} onClick={handleSubmit}>
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+      </div>
+      <Alerts error={error} onClearError={() => setError(null)} success={success} />
+      {children}
+    </div>
+  );
+
+  // Shared sidebar
+  const Sidebar = ({ preview }) => (
+    <div className="bf-grid__sidebar">
+      <div className="sidebar-card">
+        <div className="sidebar-card__title">Status</div>
+        <SelectWrap value={isActive ? 'active' : 'draft'} onChange={e => setIsActive(e.target.value === 'active')}>
+          <option value="active">Active</option>
+          <option value="draft">Draft</option>
+        </SelectWrap>
+        <button className="bf-btn bf-btn--secondary bf-btn--full sidebar-ab-btn">Run A/B test</button>
+      </div>
+      <div className="sidebar-preview">
+        <div className="sidebar-preview__hd">
+          <span className="sidebar-preview__title">Preview</span>
+          <span className="sidebar-preview__customize">Customize</span>
+        </div>
+        <div className="sidebar-preview__body">{preview}</div>
+      </div>
+    </div>
+  );
+
+  // ── Fixed Bundle layout ──────────────────────────────────────────────────────
+  if (bundleType === 'fixed') return (
+    <PageShell>
+      <div className="bf-container--mid">
+        <TutorialBanner bundleName="Fixed bundle" />
+      </div>
+
+      <div className="bf-container bf-grid">
+        <div>
+          {/* Included products */}
+          <div className="bf-card">
+            <div className="bf-card__header">
+              <div className="bf-card__title">Included products</div>
+              <div className="bf-card__subtitle">Add products you want to sell together.</div>
+            </div>
+
+            {products.length > 0 && (
+              <div className="fp-prod-list">
+                {products.map(p => (
+                  <div key={p.productId} className="fp-prod-row">
+                    <span className="fp-prod-row__drag">⠿</span>
+                    <ProductThumb image={p.image} size="sm" />
+                    <span className="fp-prod-row__name">{p.title}</span>
+                    <input
+                      type="number"
+                      value={p.quantity}
+                      min={1}
+                      onChange={e => updateProdQty(p.productId, e.target.value)}
+                      className="bf-input bf-input--sm fp-prod-row__qty"
+                    />
+                    <button className="bf-btn--icon" onClick={() => removeProduct(p.productId)}><IconClose /></button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="fp-prod-footer">
+              <button className="bf-btn bf-btn--dark bf-btn--full" onClick={openProductPicker}>
+                + Select products
+              </button>
+            </div>
+          </div>
+
+          {/* Discount */}
+          <div className="bf-card">
+            <div className="bf-card__body">
+              <div className="bf-card__title bf-card__title--mb">Discount</div>
+              <div className="fp-disc-row">
+                <div className="fp-disc-field">
+                  <label className="bf-label">Type</label>
+                  <SelectWrap value={fixedDiscType} onChange={e => setFixedDiscType(e.target.value)}>
+                    <option value="percentage">Percentage discount</option>
+                    <option value="fixed">Fixed amount off</option>
+                    <option value="none">No discount</option>
+                  </SelectWrap>
+                </div>
+                {fixedDiscType !== 'none' && (
+                  <div className="fp-disc-field">
+                    <label className="bf-label">Value</label>
+                    <div className="bf-input-sfx">
+                      <input
+                        type="number" value={fixedDiscValue} min={0}
+                        onChange={e => setFixedDiscValue(Number(e.target.value))}
+                        className="bf-input"
+                      />
+                      <span className="bf-input-sfx__text">
+                        {fixedDiscType === 'percentage' ? '%' : currency}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Discount application */}
+          <Accordion title="Discount application">
+            <div className="accordion__body-inner">
+              <p className="bf-help">Configure how the discount is applied at checkout for this fixed bundle.</p>
+            </div>
+          </Accordion>
+
+          {/* Details */}
+          <div className="bf-card">
+            <div className="bf-card__body">
+              <div className="bf-card__title bf-card__title--mb">Details</div>
+              <label className="bf-label">Name</label>
+              <input
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Fixed bundle — Summer 2025"
+                className="bf-input"
+              />
+              <p className="bf-help">This name is only visible to you. It helps you identify the bundle.</p>
+              <div className="fp-prod-notice">
+                <span className="fp-prod-notice__txt">This bundle creates a product with its own product page.</span>
+                <button className="bf-btn bf-btn--secondary fp-prod-notice__btn">Disable product creation</button>
+              </div>
+            </div>
+          </div>
+
+          {/* Product presentation */}
+          <Accordion title={<>Product presentation in cart, checkout and order <a href="#!" className="fp-how-link">↗ How to choose</a></>} defaultOpen>
+            <div className="accordion__body-inner">
+              <PresentationCards value={presentation} onChange={setPresentation} />
+            </div>
+          </Accordion>
+
+          {/* Product title and media */}
+          <Accordion title="Product title and media">
+            <div className="accordion__body-inner">
+              <p className="bf-help">Customize the product title and media shown to customers.</p>
+            </div>
+          </Accordion>
+
+          {/* Publish on POS */}
+          <Accordion title={<>Publish on POS (Physical store) <span className="bf-badge-beta">Beta</span></>}>
+            <div className="accordion__body-inner">
+              <label className="bf-checkbox-label">
+                <input type="checkbox" checked={publishOnPos}
+                  onChange={e => setPublishOnPos(e.target.checked)} className="bf-checkbox" />
+                <div>
+                  <div className="bf-checkbox-title">Show bundle on Point of Sale</div>
+                  <div className="bf-help bf-help--mt3">Enable this bundle for in-store POS purchases.</div>
+                </div>
+              </label>
+            </div>
+          </Accordion>
+
+          {/* Markets */}
+          <Accordion title="Markets">
+            <div className="accordion__body-inner">
+              <p className="bf-help bf-help--mb12">Check your bundle setup in Markets. Contact support if you have questions.</p>
+              <button className="bf-btn bf-btn--secondary" onClick={() => window.open('mailto:support@bundleboost.app', '_blank')}>
+                Contact support
+              </button>
+            </div>
+          </Accordion>
+
+          {/* Show on included products page */}
+          <Accordion title="Show on included products page">
+            <div className="accordion__body-inner">
+              <label className="bf-checkbox-label">
+                <input type="checkbox" checked={showOnPage}
+                  onChange={e => setShowOnPage(e.target.checked)} className="bf-checkbox" />
+                <div>
+                  <div className="bf-checkbox-title">Show the bundle widget on all included products pages</div>
+                  <div className="bf-help bf-help--mt3">The widget will appear on each product's page that belongs to this bundle.</div>
+                </div>
+              </label>
+            </div>
+          </Accordion>
+
+          {/* Advanced settings */}
+          <Accordion title="Advanced settings">
+            <div className="accordion__body-inner">
+              <label className="bf-label">Discount code <span className="bf-label-opt">(optional)</span></label>
+              <input value={discountCode} onChange={e => setDiscountCode(e.target.value)}
+                placeholder="e.g. BUNDLE10" className="bf-input" />
+              <p className="bf-help">Create a code in Shopify Admin → Discounts. It will be auto-applied at checkout.</p>
+            </div>
+          </Accordion>
+
+          {/* Delete */}
+          {isEditing && (
+            <div className="bf-delete-wrap">
+              {!confirmDelete ? (
+                <button className="bf-btn--link bf-btn--link-red" onClick={() => setConfirmDelete(true)}>Delete bundle</button>
+              ) : (
+                <div className="del-confirm">
+                  <p className="del-confirm__txt">Are you sure you want to delete this bundle? This cannot be undone.</p>
+                  <div className="del-confirm__btns">
+                    <button className="bf-btn bf-btn--secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
+                    <button className="bf-btn bf-btn--danger">Delete bundle</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <Sidebar preview={
+          <FixedBundlePreview
+            products={products}
+            currency={currency}
+            discType={fixedDiscType}
+            discValue={fixedDiscValue}
+            name={title}
+          />
+        } />
+      </div>
+    </PageShell>
+  );
+
+  // ── Volume / Mix & Match / FBT layout ────────────────────────────────────────
+  return (
+    <PageShell>
+      <div className="bf-container bf-grid">
+
+        {/* ── Left column ── */}
+        <div>
+
+          {/* Template */}
+          <div className="bf-card">
+            <div className="bf-card__body tmpl-row">
+              <span className="tmpl-row__label">Template</span>
+              <span className="tmpl-row__name">Highlight deals</span>
+              <button className="tmpl-row__change bf-btn--link bf-btn--link-blue">(Change)</button>
+            </div>
+          </div>
+
+          {/* Applies to */}
+          <div className="bf-card">
+            <div className="bf-card__body">
+              <div className="bf-card__title bf-card__title--mb">Applies to</div>
+              <p className="bf-help bf-help--mb12">
+                Select a specific product, a group of products, or all products to apply the volume discount.
+              </p>
+              <div className="applies-radios">
+                {[
+                  { v: 'all',      l: 'All products' },
+                  { v: 'group',    l: 'Group of products' },
+                  { v: 'specific', l: 'Specific product' },
+                ].map(opt => (
+                  <label key={opt.v} className="applies-radio-lbl">
+                    <input
+                      type="radio" name="applies_to" value={opt.v}
+                      checked={appliesToType === opt.v}
+                      onChange={() => setAppliesToType(opt.v)}
+                    />
+                    {opt.l}
+                  </label>
+                ))}
+              </div>
+
+              {appliesToType !== 'all' && (
+                <>
+                  {products.length > 0 && (
+                    <div className="bf-product-list bf-product-list--mt">
+                      {products.map(p => (
+                        <div key={p.productId} className="bf-product-row bf-product-row--sm">
+                          <ProductThumb image={p.image} size="sm" />
+                          <div className="bf-product-info">
+                            <div className="bf-product-title">{p.title}</div>
+                          </div>
+                          <button className="bf-btn--icon" onClick={() => removeProduct(p.productId)}><IconClose /></button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <button className="bf-btn bf-btn--secondary bf-btn--full applies-picker-btn" onClick={openProductPicker}>
+                    <IconPlus /> {products.length ? 'Add more products' : 'Select products'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Discount options */}
+          <div className="bf-card">
+            <div className="bf-card__body">
+              <div className="bf-card__title bf-card__title--mb">Discount options</div>
+              {discountTiers.map((tier, i) => (
+                <TierRow
+                  key={i}
+                  tier={tier}
+                  index={i}
+                  currency={currency}
+                  canRemove={discountTiers.length > 1}
+                  isLast={i === discountTiers.length - 1}
+                  onChange={(f, v) => updateTier(i, f, v)}
+                  onRemove={() => removeTier(i)}
+                />
+              ))}
+              <button className="opt-add-btn" onClick={addTier}>+ Add option</button>
+            </div>
+          </div>
+
+          {/* Details */}
+          <Accordion title="Details" defaultOpen>
+            <div className="accordion__body-inner">
+              <div className="bf-form-row">
+                <label className="bf-label">Title</label>
+                <div className="bf-input-counted">
+                  <input
+                    value={bundleDisplayTitle} maxLength={255}
+                    onChange={e => setBundleDisplayTitle(e.target.value)}
+                    placeholder="e.g. Buy more, Save more"
+                    className="bf-input"
+                  />
+                  <span className="bf-input-count">{bundleDisplayTitle.length}/255</span>
+                </div>
+              </div>
+              <div className="bf-form-row">
+                <label className="bf-label">Name</label>
+                <input
+                  value={title}
+                  onChange={e => setTitle(e.target.value)}
+                  placeholder={`e.g. ${selType.name} — Summer 2025`}
+                  className="bf-input"
+                />
+                <p className="bf-help">This name is only visible to you. It helps you identify the bundle.</p>
+              </div>
+            </div>
+          </Accordion>
+
+          {/* Publish on POS */}
+          <Accordion title={<>Publish on POS (Physical store) <span className="bf-badge-beta">Beta</span></>}>
+            <div className="accordion__body-inner">
+              <label className="bf-checkbox-label">
+                <input
+                  type="checkbox" checked={publishOnPos}
+                  onChange={e => setPublishOnPos(e.target.checked)}
+                  className="bf-checkbox"
+                />
+                <div>
+                  <div className="bf-checkbox-title">Show bundle on Point of Sale</div>
+                  <div className="bf-help bf-help--mt3">Enable this bundle for in-store POS purchases.</div>
+                </div>
+              </label>
+            </div>
+          </Accordion>
+
+          {/* Markets */}
+          <Accordion title="Markets" defaultOpen>
+            <div className="accordion__body-inner">
+              <p className="bf-help bf-help--mb12">
+                Check your bundle setup in Markets. Contact support if you have questions.
+              </p>
+              <button
+                className="bf-btn bf-btn--secondary"
+                onClick={() => window.open('mailto:support@bundleboost.app', '_blank')}
+              >
+                Contact support
+              </button>
+            </div>
+          </Accordion>
+
+          {/* Advanced settings */}
+          <Accordion title="Advanced settings" defaultOpen>
+            <div className="accordion__body-inner">
+
+              {/* Variants */}
+              <div className="adv-section">
+                <div className="adv-section__title">Variants</div>
+                <label className="bf-checkbox-label">
+                  <input
+                    type="checkbox" checked={variantsAllowed}
+                    onChange={e => setVariantsAllowed(e.target.checked)}
+                    className="bf-checkbox"
+                  />
+                  <span className="bf-checkbox-title">Let customers choose different variants for each item</span>
+                </label>
+
+                {variantsAllowed && (
+                  <div className="adv-subsection">
+                    <div className="adv-section__title">Variant selector</div>
+                    <p className="bf-help bf-help--mb12">Select the type of variant selector shown to customers in the bundle.</p>
+                    <div className="adv-info-row">
+                      <IconInfo />
+                      <span className="adv-info-row__txt">Changes to the variant selector type will apply to all bundles in your store.</span>
+                    </div>
+                    {[{ v: 'dropdown', l: 'Dropdown' }, { v: 'swatches', l: 'Swatches' }].map(opt => (
+                      <label key={opt.v} className="applies-radio-lbl">
+                        <input
+                          type="radio" name="variant_sel" value={opt.v}
+                          checked={variantSelector === opt.v}
+                          onChange={() => setVariantSelector(opt.v)}
+                        />
+                        {opt.l}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Discount label */}
+              <div className="adv-section">
+                <div className="adv-section__title adv-section__title--row">
+                  Discount label <IconHelpCircle />
+                </div>
+                <input
+                  value={discountLabelText}
+                  onChange={e => setDiscountLabelText(e.target.value)}
+                  placeholder="Label: BUNDLE"
+                  className="bf-input"
+                />
+              </div>
+
+              {/* Pricing */}
+              <div className="adv-section">
+                <div className="adv-section__title adv-section__title--row">
+                  Pricing <IconHelpCircle />
+                </div>
+                <label className="bf-checkbox-label">
+                  <input type="checkbox" checked={showPricePerItem}
+                    onChange={e => setShowPricePerItem(e.target.checked)} className="bf-checkbox" />
+                  <span className="bf-checkbox-title">Show prices per item</span>
+                </label>
+                <label className="bf-checkbox-label" style={{ marginTop: 8 }}>
+                  <input type="checkbox" checked={hideCompareAt}
+                    onChange={e => setHideCompareAt(e.target.checked)} className="bf-checkbox" />
+                  <span className="bf-checkbox-title">Hide option's compare-at price</span>
+                </label>
+              </div>
+
+              {/* Active dates */}
+              <div className="adv-section">
+                <div className="adv-section__title adv-section__title--row">
+                  Active dates <IconHelpCircle />
+                </div>
+                <div className="adv-dates-grid">
+                  <div>
+                    <label className="bf-label--sm">Start Date</label>
+                    <div className="adv-date-wrap">
+                      <span className="adv-date-wrap__icon">📅</span>
+                      <input type="date" value={startDate}
+                        onChange={e => setStartDate(e.target.value)}
+                        className="bf-input bf-input--sm adv-date-input" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="bf-label--sm">Start Time</label>
+                    <div className="adv-date-wrap">
+                      <span className="adv-date-wrap__icon">⏰</span>
+                      <input type="time" value={startTime}
+                        onChange={e => setStartTime(e.target.value)}
+                        className="bf-input bf-input--sm adv-date-input" />
+                    </div>
+                  </div>
+                </div>
+                <label className="bf-checkbox-label" style={{ marginTop: 10 }}>
+                  <input type="checkbox" checked={hasEndTime}
+                    onChange={e => setHasEndTime(e.target.checked)} className="bf-checkbox" />
+                  <div>
+                    <span className="bf-checkbox-title">Set end time</span>
+                    <div className="bf-help bf-help--mt3">The bundle will automatically be drafted after the end time.</div>
+                  </div>
+                </label>
+              </div>
+
+            </div>
+          </Accordion>
+
+          {/* Delete */}
+          {isEditing && (
+            <div className="bf-delete-wrap">
+              {!confirmDelete ? (
+                <button className="bf-btn--link bf-btn--link-red" onClick={() => setConfirmDelete(true)}>
+                  Delete bundle
+                </button>
+              ) : (
+                <div className="del-confirm">
+                  <p className="del-confirm__txt">Are you sure you want to delete this bundle? This cannot be undone.</p>
+                  <div className="del-confirm__btns">
+                    <button className="bf-btn bf-btn--secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
+                    <button className="bf-btn bf-btn--danger">Delete bundle</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <Sidebar preview={
+          discountTiers.length > 0 ? (
+            <BundlePreview
+              tiers={discountTiers}
+              currency={currency}
+              products={products}
+              name={bundleDisplayTitle || title}
+            />
+          ) : (
+            <div className="sidebar-preview__empty">
+              <div className="sidebar-preview__empty-icon"><IconBox /></div>
+              <p className="sidebar-preview__empty-txt">Add products to see the bundle preview</p>
+            </div>
+          )
+        } />
+      </div>
+    </PageShell>
+  );
+}

@@ -1,0 +1,66 @@
+const mongoose = require("mongoose");
+
+const discountTierSchema = new mongoose.Schema(
+  {
+    quantity:      { type: Number, required: true, min: 1 },
+    discountType:  { type: String, enum: ["percentage", "fixed"], default: "percentage" },
+    discountValue: { type: Number, required: true, min: 0 },
+    tierTitle:     { type: String, default: '' },
+    tierLabel:     { type: String, default: '' },
+    tierTag:       { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+const bundleProductSchema = new mongoose.Schema(
+  {
+    productId: { type: String, required: true },
+    variantId: { type: String },
+    title: { type: String, required: true },
+    price: { type: Number, required: true },
+    quantity: { type: Number, default: 1 },
+    image: { type: String },
+  },
+  { _id: false }
+);
+
+const bundleSchema = new mongoose.Schema(
+  {
+    shopDomain: { type: String, required: true, index: true },
+    name: { type: String, required: true, trim: true },
+    bundleType: {
+      type: String,
+      enum: ["fixed", "mix_match", "volume", "bogo"],
+      default: "fixed",
+    },
+    description: { type: String, trim: true },
+    products: [bundleProductSchema],
+    discountTiers: [discountTierSchema],
+    isActive: { type: Boolean, default: true },
+    cartPresentation: { type: String, enum: ['separate', 'bundle', 'single'], default: 'separate' },
+    shopifyDiscountId: { type: String },
+    discountCode: { type: String, trim: true, default: '' },
+
+    // BOGO-specific
+    bogoTemplate:      { type: String, enum: ['addons', 'gift'], default: 'addons' },
+    triggerType:       { type: String, enum: ['all', 'group', 'specific'], default: 'specific' },
+    triggerProducts:   [bundleProductSchema],
+    rewardProducts:    [bundleProductSchema],
+    bogoDiscountType:  { type: String, enum: ['percentage', 'fixed', 'free'], default: 'free' },
+    bogoDiscountValue: { type: Number, default: 0 },
+    bogoSelRule:       { type: String, enum: ['choose', 'required'], default: 'choose' },
+    bogoDisplayTitle:  { type: String, trim: true, default: 'Buy X Get Y' },
+    bogoSubtitle:      { type: String, trim: true, default: '' },
+    priceRules: [
+      {
+        tierIndex: { type: Number },
+        priceRuleId: { type: String },
+        discountCode: { type: String },
+        _id: false,
+      },
+    ],
+  },
+  { timestamps: true }
+);
+
+module.exports = mongoose.model("Bundle", bundleSchema);

@@ -1,0 +1,791 @@
+/* ──────────────────────────────────────────────────────
+   Dashboard.css — BundleBoost Admin Dashboard
+   ────────────────────────────────────────────────────── */
+
+/* ── Loading ─────────────────────────────────────────── */
+.db-loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 60vh;
+}
+
+/* ── Page shell ──────────────────────────────────────── */
+.db-page {
+  background: #f6f6f7;
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+/* ── Header ──────────────────────────────────────────── */
+.db-header {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  padding: 28px 28px 56px;
+  position: relative;
+  overflow: hidden;
+}
+
+.db-header__deco {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.db-header__deco--1 {
+  top: -40px;
+  right: -40px;
+  width: 200px;
+  height: 200px;
+  background: rgba(99, 102, 241, 0.12);
+}
+
+.db-header__deco--2 {
+  bottom: -60px;
+  right: 120px;
+  width: 150px;
+  height: 150px;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.db-header__inner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.db-header__brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.db-header__logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.db-header__app-name {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+  font-weight: 500;
+}
+
+.db-header__title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #fff;
+  margin: 0;
+  letter-spacing: -0.3px;
+}
+
+.db-header__subtitle {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.55);
+  margin: 5px 0 0;
+}
+
+.db-header__cta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #fff;
+  color: #0f172a;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+}
+
+/* ── Body wrapper ────────────────────────────────────── */
+.db-body {
+  max-width: 1100px;
+  margin: -32px auto 0;
+  padding: 0 24px 40px;
+  position: relative;
+  z-index: 10;
+}
+
+/* ── Stats grid ──────────────────────────────────────── */
+.db-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+/* ── Stat card ───────────────────────────────────────── */
+.db-stat-card {
+  background: #fff;
+  border: 1px solid #e1e3e5;
+  border-radius: 10px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.db-stat-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.db-stat-card__icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* background + color set inline via accent prop */
+}
+
+.db-stat-card__trend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.db-stat-card__trend--up   { color: #008060; }
+.db-stat-card__trend--down { color: #d82c0d; }
+
+.db-stat-card__value {
+  font-size: 26px;
+  font-weight: 800;
+  color: #202223;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+
+.db-stat-card__label {
+  font-size: 13px;
+  color: #6d7175;
+  margin-top: 3px;
+}
+
+.db-stat-card__sub {
+  font-size: 11px;
+  color: #6d7175;
+  padding-top: 8px;
+  border-top: 1px solid #f6f6f7;
+}
+
+/* ── Two-column main grid ────────────────────────────── */
+.db-grid {
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  gap: 16px;
+  align-items: start;
+}
+
+.db-col-left {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.db-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ── Generic card ────────────────────────────────────── */
+.db-card {
+  background: #fff;
+  border: 1px solid #e1e3e5;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.db-card--padded {
+  background: #fff;
+  border: 1px solid #e1e3e5;
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.db-card__header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #f6f6f7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.db-card__header-sm {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f6f6f7;
+}
+
+.db-card__header-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.db-card__title-lg {
+  font-size: 15px;
+  font-weight: 700;
+  color: #202223;
+}
+
+.db-card__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #202223;
+}
+
+.db-card__title-sm {
+  font-size: 13px;
+  font-weight: 700;
+  color: #202223;
+  margin-bottom: 12px;
+}
+
+.db-card__subtitle {
+  font-size: 12px;
+  color: #6d7175;
+  margin-top: 2px;
+}
+
+/* ── Buttons ─────────────────────────────────────────── */
+.db-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #000;
+  color: #fff;
+  border: none;
+  border-radius: 7px;
+  padding: 10px 20px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.db-btn-outline {
+  font-size: 12px;
+  font-weight: 600;
+  color: #202223;
+  background: #f6f6f7;
+  border: 1px solid #e1e3e5;
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.db-btn-link {
+  font-size: 13px;
+  color: #2c6ecb;
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.db-btn-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: 1px solid #e1e3e5;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #202223;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+/* ── Period select ───────────────────────────────────── */
+.db-period-select {
+  font-size: 12px;
+  color: #6d7175;
+  border: 1px solid #e1e3e5;
+  border-radius: 6px;
+  padding: 5px 10px;
+  background: #fff;
+  cursor: pointer;
+}
+
+/* ── Bundle table head ───────────────────────────────── */
+.db-tbl-head {
+  display: grid;
+  grid-template-columns: 2fr 1fr 80px 100px 80px;
+  padding: 8px 20px;
+  background: #fafafa;
+  border-bottom: 1px solid #f6f6f7;
+}
+
+.db-tbl-head__cell {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6d7175;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+/* ── Bundle table rows ───────────────────────────────── */
+.db-tbl-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 80px 100px 80px;
+  padding: 13px 20px;
+  border-bottom: 1px solid #f6f6f7;
+  align-items: center;
+}
+
+.db-tbl-row:last-child {
+  border-bottom: none;
+}
+
+.db-bundle-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.db-bundle-imgs {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.db-bundle-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: #f3f4f6;
+  border: 2px solid #fff;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.db-bundle-img--stacked {
+  position: absolute;
+  top: -6px;
+  left: 14px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.db-bundle-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.db-bundle-img__emoji {
+  font-size: 14px;
+}
+
+.db-bundle-info {
+  min-width: 0;
+}
+
+.db-bundle-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: #202223;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-bundle-disc {
+  font-size: 11px;
+  color: #6d7175;
+  margin-top: 2px;
+}
+
+.db-bundle-count {
+  font-size: 13px;
+  color: #6d7175;
+}
+
+/* ── Status badge ────────────────────────────────────── */
+.db-status {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 20px;
+}
+
+.db-status--active {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.db-status--draft {
+  background: #f3f4f6;
+  color: #6d7175;
+}
+
+/* ── Empty state ─────────────────────────────────────── */
+.db-empty {
+  padding: 48px 20px;
+  text-align: center;
+}
+
+.db-empty__icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: #f6f6f7;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+}
+
+.db-empty__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #202223;
+  margin-bottom: 6px;
+}
+
+.db-empty__text {
+  font-size: 13px;
+  color: #6d7175;
+  margin-bottom: 20px;
+}
+
+/* ── Show more ───────────────────────────────────────── */
+.db-show-more {
+  padding: 12px 20px;
+  border-top: 1px solid #f6f6f7;
+  text-align: center;
+}
+
+/* ── Performance summary ─────────────────────────────── */
+.db-perf-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid #f6f6f7;
+}
+
+.db-perf-label {
+  font-size: 12px;
+  color: #6d7175;
+}
+
+.db-perf-value {
+  font-size: 13px;
+  font-weight: 700;
+  /* color set inline (dynamic per metric) */
+}
+
+/* ── Support ─────────────────────────────────────────── */
+.db-support-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #f6f6f7;
+  cursor: pointer;
+}
+
+.db-support-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #f6f6f7;
+  color: #6d7175;
+  flex-shrink: 0;
+}
+
+.db-support-info {
+  flex: 1;
+}
+
+.db-support-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #202223;
+}
+
+.db-support-sub {
+  font-size: 11px;
+  color: #6d7175;
+}
+
+.db-support-arrow {
+  color: #c9cccf;
+}
+
+/* ── Sparkline (7-day chart) ─────────────────────────── */
+.db-spark-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.db-spark-period {
+  font-size: 12px;
+  color: #6d7175;
+}
+
+.db-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 28px;
+}
+
+.db-spark-bar {
+  flex: 1;
+  border-radius: 2px;
+  /* height, opacity, background set inline (computed from data) */
+}
+
+.db-spark-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.db-spark-label {
+  font-size: 9px;
+  color: #c9cccf;
+  flex: 1;
+  text-align: center;
+}
+
+/* ── Top performing bundles ──────────────────────────── */
+.db-top-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #f6f6f7;
+}
+
+.db-top-row:last-child {
+  border-bottom: none;
+}
+
+.db-top-rank {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  /* background + color set inline (indexed palette) */
+}
+
+.db-top-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-top-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #202223;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-top-orders {
+  font-size: 11px;
+  color: #6d7175;
+  margin-top: 1px;
+}
+
+.db-top-revenue {
+  font-size: 14px;
+  font-weight: 700;
+  color: #202223;
+}
+
+/* ── Sidebar: Getting started ────────────────────────── */
+.db-gs-header {
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #0f172a, #1e293b);
+}
+
+.db-gs-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.db-gs-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.db-gs-count {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.db-gs-bar-wrap {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  height: 6px;
+  overflow: hidden;
+}
+
+.db-gs-bar-fill {
+  background: #10b981;
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.4s ease;
+  /* width set inline (dynamic %) */
+}
+
+.db-gs-steps {
+  padding: 4px 16px 10px;
+}
+
+/* ── Step ────────────────────────────────────────────── */
+.db-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f6f6f7;
+}
+
+.db-step__circle {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #c9cccf;
+  background: #f6f6f7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #fff;
+}
+
+.db-step__circle--done {
+  background: #008060;
+  border-color: #008060;
+}
+
+.db-step__label {
+  flex: 1;
+  font-size: 13px;
+  color: #202223;
+  font-weight: 500;
+}
+
+.db-step__label--done {
+  color: #6d7175;
+  text-decoration: line-through;
+  font-weight: 400;
+}
+
+.db-step__action {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: #000;
+  border: none;
+  border-radius: 6px;
+  padding: 5px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.db-step__done-badge {
+  font-size: 11px;
+  color: #008060;
+  font-weight: 600;
+}
+
+/* ── Pro tip card ────────────────────────────────────── */
+.db-tip {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  border-radius: 10px;
+  padding: 16px;
+  color: #fff;
+}
+
+.db-tip__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.db-tip__star {
+  color: #fbbf24;
+  font-size: 14px;
+}
+
+.db-tip__title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.db-tip__text {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 0 0 12px;
+  opacity: 0.9;
+}
+
+.db-tip__btn {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 7px;
+  padding: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ── Type pill ───────────────────────────────────────── */
+.db-type-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 20px;
+  /* color + background set inline (dynamic per bundle type) */
+}

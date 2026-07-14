@@ -1,0 +1,79 @@
+.App {
+  text-align: center;
+}
+
+/* ── ui-nav-menu fallback ────────────────────────────────────────────────────
+   Inside Shopify admin: App Bridge upgrades this custom element and moves its
+   <a> children into the admin sidebar — the element itself is invisible.
+
+   Outside Shopify admin (direct URL, no `host` param): App Bridge doesn't
+   load so this renders as an unknown element. Style it as a top nav bar so
+   the app is still navigable in dev / direct-access scenarios.
+──────────────────────────────────────────────────────────────────────────── */
+ui-nav-menu:not(:defined) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px;
+  background: #fff;
+  border-bottom: 1px solid #e1e3e5;
+  height: 48px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+ui-nav-menu:not(:defined) a {
+  text-decoration: none;
+  color: #202223;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+ui-nav-menu:not(:defined) a:hover {
+  background: #f6f6f7;
+}
+
+/* Once App Bridge defines the element, hide any fallback rendering */
+ui-nav-menu:defined {
+  display: none;
+}
+
+.App-logo {
+  height: 40vmin;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .App-logo {
+    animation: App-logo-spin infinite 20s linear;
+  }
+}
+
+.App-header {
+  background-color: #282c34;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(10px + 2vmin);
+  color: white;
+}
+
+.App-link {
+  color: #61dafb;
+}
+
+@keyframes App-logo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

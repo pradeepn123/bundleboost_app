@@ -1,0 +1,18 @@
+name = "BundleBoost"
+client_id = "f0a6c3613d1c967c80b765d1fe1d0982"
+application_url = "https://fool-speculate-pumice.ngrok-free.dev"
+embedded = true
+
+[access_scopes]
+scopes = "read_products,write_products,read_script_tags,write_script_tags,read_themes,write_themes"
+
+[auth]
+redirect_urls = [
+  "https://fool-speculate-pumice.ngrok-free.dev/auth/callback"
+]
+
+[webhooks]
+api_version = "2025-01"
+
+[pos]
+embedded = false

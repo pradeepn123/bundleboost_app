@@ -1,0 +1,352 @@
+/* ── Page layout ────────────────────────────────────────────────────────────── */
+.cu-page {
+  min-height: 100vh;
+  background: #f6f6f7;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.cu-page--loading {
+  display: flex; align-items: center; justify-content: center;
+}
+
+.cu-spinner {
+  width: 36px; height: 36px;
+  border: 3px solid #e1e3e5;
+  border-top-color: #202223;
+  border-radius: 50%;
+  animation: cu-spin 0.7s linear infinite;
+}
+@keyframes cu-spin { to { transform: rotate(360deg); } }
+
+/* ── Top bar ────────────────────────────────────────────────────────────────── */
+.cu-topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 24px;
+  background: #fff;
+  border-bottom: 1px solid #e1e3e5;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cu-topbar__left { display: flex; flex-direction: column; gap: 2px; }
+.cu-topbar__title { font-size: 20px; font-weight: 700; color: #202223; margin: 0; }
+.cu-topbar__sub { font-size: 13px; color: #6d7175; }
+
+.cu-save-btn {
+  padding: 9px 20px;
+  font-size: 14px; font-weight: 600;
+  border: none; border-radius: 8px; cursor: pointer;
+  background: #202223; color: #fff;
+  transition: background 0.15s, transform 0.1s;
+  white-space: nowrap;
+}
+.cu-save-btn:hover:not(:disabled) { background: #3d3d3d; }
+.cu-save-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.cu-save-btn--saved { background: #008060; }
+.cu-save-btn--loading { opacity: 0.75; }
+
+/* ── Two-column body ────────────────────────────────────────────────────────── */
+.cu-body {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 0;
+  align-items: start;
+  min-height: calc(100vh - 73px);
+}
+@media (max-width: 860px) {
+  .cu-body { grid-template-columns: 1fr; }
+}
+
+/* ── Left panel ─────────────────────────────────────────────────────────────── */
+.cu-panel {
+  background: #fff;
+  border-right: 1px solid #e1e3e5;
+  overflow-y: auto;
+  min-height: calc(100vh - 73px);
+  max-height: calc(100vh - 73px);
+  position: sticky;
+  top: 0;
+}
+
+/* accordion */
+.cu-acc { border-bottom: 1px solid #e1e3e5; }
+
+.cu-acc__hd {
+  display: flex; align-items: center; justify-content: space-between;
+  width: 100%; background: none; border: none; cursor: pointer;
+  padding: 14px 16px;
+  font-size: 13px; font-weight: 600; color: #202223;
+  text-align: left;
+}
+.cu-acc__hd:hover { background: #fafbfb; }
+
+.cu-acc__chevron {
+  display: inline-block;
+  font-size: 16px; color: #6d7175;
+  transform: rotate(0deg);
+  transition: transform 0.2s;
+  line-height: 1;
+}
+.cu-acc__chevron--open { transform: rotate(90deg); }
+
+.cu-acc__body { padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+
+/* ── Additional card (merged variant/badge/css sections) ──────────────────── */
+.cu-add-card {
+  background: #fafbfb;
+  border: 1px solid #e1e3e5;
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cu-add-card__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #202223;
+  margin-bottom: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+/* field */
+.cu-field { display: flex; flex-direction: column; gap: 5px; }
+.cu-field-label { font-size: 12px; font-weight: 500; color: #6d7175; }
+
+/* color */
+.cu-color-row { display: flex; align-items: center; gap: 8px; }
+.cu-color-label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+
+.cu-color-swatch {
+  width: 32px; height: 32px;
+  border: 1px solid #c9cccf; border-radius: 6px;
+  padding: 2px; cursor: pointer; background: none;
+}
+.cu-color-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.cu-color-swatch::-webkit-color-swatch { border: none; border-radius: 4px; }
+
+.cu-color-hex { font-size: 12px; font-weight: 500; color: #202223; font-family: 'SF Mono', 'Fira Code', monospace; }
+.cu-color-name { font-size: 12px; color: #6d7175; }
+
+/* slider */
+.cu-slider-row { display: flex; flex-direction: column; gap: 6px; }
+.cu-slider-label { font-size: 12px; font-weight: 500; color: #6d7175; }
+.cu-slider-wrap { display: flex; align-items: center; gap: 8px; }
+.cu-slider-edge { font-size: 11px; color: #8c9196; white-space: nowrap; }
+.cu-slider { flex: 1; height: 4px; accent-color: #202223; cursor: pointer; }
+
+/* toggle */
+.cu-toggle { display: flex; background: #f6f6f7; border: 1px solid #e1e3e5; border-radius: 8px; overflow: hidden; }
+.cu-toggle__btn {
+  flex: 1; padding: 7px 12px;
+  font-size: 12px; font-weight: 500; color: #6d7175;
+  background: none; border: none; cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.cu-toggle__btn--on { background: #202223; color: #fff; }
+.cu-toggle__btn:hover:not(.cu-toggle__btn--on) { background: #eee; }
+
+/* text input */
+.cu-input {
+  width: 100%; padding: 7px 10px;
+  font-size: 13px; color: #202223;
+  border: 1px solid #c9cccf; border-radius: 6px;
+  outline: none; box-sizing: border-box; font-family: inherit;
+}
+.cu-input:focus { border-color: #202223; box-shadow: 0 0 0 2px rgba(0,0,0,.08); }
+
+/* textarea */
+.cu-textarea {
+  width: 100%; padding: 8px 10px;
+  font-size: 12px; color: #202223;
+  border: 1px solid #c9cccf; border-radius: 6px;
+  outline: none; box-sizing: border-box; resize: vertical;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  background: #fafbfb; line-height: 1.5;
+}
+.cu-textarea:focus { border-color: #202223; box-shadow: 0 0 0 2px rgba(0,0,0,.08); }
+
+/* checkbox */
+.cu-checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #202223; cursor: pointer; }
+.cu-checkbox { width: 15px; height: 15px; cursor: pointer; accent-color: #202223; }
+
+/* ── Right preview ──────────────────────────────────────────────────────────── */
+.cu-preview {
+  padding: 24px;
+  background: #f6f6f7;
+  min-height: calc(100vh - 73px);
+}
+
+.cu-preview__topbar {
+  display: flex; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+/* chip dropdown */
+.cu-chip-wrap {
+  display: inline-flex; align-items: center; gap: 0;
+  background: #fff; border: 1px solid #c9cccf; border-radius: 20px;
+  padding: 4px 10px 4px 12px;
+  cursor: pointer;
+  font-size: 12px; font-weight: 500; color: #202223;
+  position: relative;
+}
+
+.cu-chip-label { color: #6d7175; white-space: nowrap; margin-right: 4px; }
+
+.cu-chip-select {
+  border: none; background: transparent;
+  font-size: 12px; font-weight: 600; color: #202223;
+  outline: none; cursor: pointer;
+  -webkit-appearance: none; -moz-appearance: none; appearance: none;
+  padding-right: 14px;
+  font-family: inherit;
+}
+
+.cu-chip-arrow {
+  font-size: 11px; color: #6d7175;
+  pointer-events: none; margin-left: -10px;
+}
+
+/* canvas — NO diagonal lines */
+.cu-preview__canvas {
+  display: flex; justify-content: center;
+  padding: 40px 20px;
+  background: #eef0f2;
+  border-radius: 12px;
+  min-height: 400px;
+  align-items: flex-start;
+}
+
+/* ── Bundle widget shared ───────────────────────────────────────────────────── */
+.cu-widget {
+  width: 100%; max-width: 420px;
+  padding: 20px;
+  box-shadow: 0 4px 20px rgba(0,0,0,.10);
+  transition: all 0.15s;
+  box-sizing: border-box;
+}
+
+.cu-widget__title {
+  font-size: 16px; font-weight: 700;
+  margin-bottom: 16px;
+  display: flex; align-items: center; gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cu-widget__badge {
+  font-size: 11px; font-weight: 700;
+  padding: 2px 8px; border-radius: 20px;
+  letter-spacing: 0.3px;
+}
+
+.cu-widget__item {
+  display: grid; grid-template-columns: 48px 1fr auto;
+  gap: 12px; align-items: center; margin-bottom: 12px;
+}
+
+.cu-widget__img { width: 48px; height: 48px; border-radius: 6px; overflow: hidden; background: #f1f1f1; flex-shrink: 0; }
+.cu-widget__img svg { width: 100%; height: 100%; }
+
+.cu-widget__info { display: flex; flex-direction: column; gap: 2px; }
+.cu-widget__pname { font-size: 13px; font-weight: 500; }
+.cu-widget__price { font-size: 12px; opacity: 0.7; }
+
+.cu-widget__select {
+  padding: 5px 10px; font-size: 12px;
+  outline: none; cursor: pointer; min-width: 110px;
+}
+
+.cu-widget__divider { border: none; border-top: 1px solid; margin: 14px 0; opacity: 0.4; }
+
+.cu-widget__total {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 14px; font-weight: 600; margin-bottom: 14px;
+}
+
+.cu-widget__btn {
+  width: 100%; padding: 12px;
+  font-size: 14px; font-weight: 600;
+  border: none; cursor: pointer;
+  transition: opacity 0.15s; letter-spacing: 0.2px;
+}
+.cu-widget__btn:hover { opacity: 0.88; }
+
+/* ── Volume discount widget ─────────────────────────────────────────────────── */
+.cu-vol-tier {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px;
+  border: 2px solid #e1e3e5; border-radius: 8px;
+  margin-bottom: 8px; cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  background: #fafafa;
+}
+.cu-vol-tier--sel { border-color: #202223; background: #fff; }
+
+.cu-vol-tier__radio {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid #c9cccf; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  transition: border-color 0.15s;
+}
+.cu-vol-tier--sel .cu-vol-tier__radio { border-color: #202223; }
+.cu-vol-tier__dot { width: 8px; height: 8px; border-radius: 50%; }
+
+.cu-vol-tier__info { flex: 1; display: flex; align-items: center; gap: 8px; }
+.cu-vol-tier__label { font-size: 13px; font-weight: 600; }
+.cu-vol-tier__badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 20px; }
+.cu-vol-tier__price { font-size: 13px; font-weight: 700; }
+
+/* ── BOGO widget ────────────────────────────────────────────────────────────── */
+.cu-bogo-row {
+  display: flex; align-items: center; gap: 16px;
+  margin-bottom: 14px;
+  justify-content: center;
+}
+
+.cu-bogo-product {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  flex: 1; max-width: 140px; text-align: center;
+}
+.cu-bogo-product .cu-widget__img { width: 80px; height: 80px; position: relative; }
+.cu-bogo-product .cu-widget__pname { font-size: 12px; font-weight: 600; }
+.cu-bogo-product .cu-widget__price { font-size: 12px; }
+
+.cu-bogo-plus { font-size: 24px; font-weight: 700; flex-shrink: 0; }
+
+.cu-bogo-free {
+  position: absolute; bottom: 4px; left: 0; right: 0;
+  font-size: 10px; font-weight: 800; padding: 2px 4px;
+  text-align: center; letter-spacing: 0.5px;
+}
+
+/* ── Mix & Match widget ─────────────────────────────────────────────────────── */
+.cu-mix-hint {
+  font-size: 12px; font-weight: 400; color: #6d7175; margin-left: auto;
+}
+
+.cu-mix-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 10px; margin-bottom: 14px;
+}
+
+.cu-mix-item {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 12px 8px; border: 2px solid #e1e3e5; border-radius: 8px;
+  cursor: pointer; position: relative; text-align: center;
+  transition: border-color 0.15s;
+}
+.cu-mix-item--sel { border-color: #202223; }
+
+.cu-mix-item .cu-widget__img { width: 56px; height: 56px; }
+.cu-mix-item__name { font-size: 12px; font-weight: 500; }
+.cu-mix-item__price { font-size: 11px; opacity: 0.7; }
+
+.cu-mix-item__check {
+  position: absolute; top: -8px; right: -8px;
+  width: 20px; height: 20px; border-radius: 50%;
+  font-size: 11px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
