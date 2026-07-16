@@ -1,6 +1,6 @@
 name = "BundleBoost"
-client_id = "f0a6c3613d1c967c80b765d1fe1d0982"
-application_url = "https://fool-speculate-pumice.ngrok-free.dev"
+client_id = "9f90c33866db6488f8fb494f35838e36"
+application_url = "https://bundleboost-app.onrender.com"
 embedded = true
 
 [access_scopes]
@@ -8,7 +8,7 @@ scopes = "read_products,write_products,read_script_tags,write_script_tags,read_t
 
 [auth]
 redirect_urls = [
-  "https://fool-speculate-pumice.ngrok-free.dev/auth/callback"
+  "https://bundleboost-app.onrender.com/auth/callback"
 ]
 
 [webhooks]

@@ -23,13 +23,21 @@ router.get("/", async (req, res) => {
 
 // POST /api/bundles — create a new bundle
 router.post("/", async (req, res) => {
-  const { title, name, bundleType, description, products, discountTiers, isActive, cartPresentation, discountCode } = req.body;
+  const {
+    title, name, bundleType, description, products, discountTiers, isActive, cartPresentation, discountCode,
+    bogoTemplate, triggerType, triggerProducts, rewardProducts, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
+  } = req.body;
   const bundleName = name || title;
+  const isBogo = bundleType === 'bogo';
 
   if (!bundleName) {
     return res.status(400).json({ error: "Bundle title is required" });
   }
-  if (!discountTiers?.length) {
+  if (isBogo) {
+    if (!triggerProducts?.length) {
+      return res.status(400).json({ error: "At least one trigger product is required" });
+    }
+  } else if (!discountTiers?.length) {
     return res.status(400).json({ error: "At least one discount tier is required" });
   }
 
@@ -58,11 +66,17 @@ router.post("/", async (req, res) => {
       name: bundleName,
       bundleType: bundleType || "fixed",
       description,
-      products: products || [],
-      discountTiers,
+      // For BOGO, `products` mirrors triggerProducts so the storefront widget can
+      // match this bundle to the trigger product's page (see server/routes/widget.js).
+      products: isBogo ? (triggerProducts || []) : (products || []),
+      discountTiers: isBogo ? [] : discountTiers,
       discountCode: discountCode || '',
       isActive: isActive !== false,
       cartPresentation: cartPresentation || 'separate',
+      ...(isBogo && {
+        bogoTemplate, triggerType, triggerProducts, rewardProducts,
+        bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
+      }),
     });
 
     // Auto-create Shopify price rules + discount codes (non-blocking)
@@ -83,9 +97,16 @@ router.post("/", async (req, res) => {
 // PUT /api/bundles/:id — update a bundle
 router.put("/:id", async (req, res) => {
   try {
+    const update = { ...req.body };
+    // Keep `products` (used by the storefront widget's per-product lookup) in sync
+    // with triggerProducts whenever a BOGO bundle's trigger selection changes.
+    if (update.bundleType === 'bogo' && update.triggerProducts) {
+      update.products = update.triggerProducts;
+    }
+
     const bundle = await Bundle.findOneAndUpdate(
       { _id: req.params.id, shopDomain: req.shopDomain },
-      req.body,
+      update,
       { new: true, runValidators: true }
     );
     if (!bundle) return res.status(404).json({ error: "Bundle not found" });

@@ -65,9 +65,59 @@ async function createDiscountForTier(shop, accessToken, bundleId, tier, tierInde
   }
 }
 
+// Create a Shopify "Buy X Get Y" price rule: buying the trigger product(s)
+// entitles the reward product(s) to a discount (free / percentage / fixed).
+// Returns { priceRuleId, discountCode } or null on failure.
+async function createBogoDiscount(shop, accessToken, bundle) {
+  const triggerIds = (bundle.triggerProducts || []).map((p) => parseInt(p.productId, 10)).filter(Boolean);
+  const rewardIds = (bundle.rewardProducts || []).map((p) => parseInt(p.productId, 10)).filter(Boolean);
+  if (!triggerIds.length || !rewardIds.length) return null;
+
+  const valueType = bundle.bogoDiscountType === 'fixed' ? 'fixed_amount' : 'percentage';
+  const value = bundle.bogoDiscountType === 'free'
+    ? '-100.0'
+    : `-${bundle.bogoDiscountValue}.0`;
+
+  const priceRulePayload = {
+    title: `BundleBoost-BOGO-${bundle._id}`,
+    value_type: valueType,
+    value,
+    customer_selection: 'all',
+    target_type: 'line_item',
+    target_selection: 'entitled',
+    allocation_method: 'each',
+    entitled_product_ids: rewardIds,
+    prerequisite_product_ids: triggerIds,
+    prerequisite_to_entitlement_quantity_ratio: { prerequisite_quantity: 1, entitlement_quantity: 1 },
+    starts_at: new Date(0).toISOString(),
+  };
+
+  try {
+    const ruleRes = await axios.post(
+      `https://${shop}/admin/api/${API_VERSION}/price_rules.json`,
+      { price_rule: priceRulePayload },
+      { headers: shopifyHeaders(accessToken) }
+    );
+    const priceRuleId = ruleRes.data.price_rule.id;
+
+    const code = `BB-${bundle._id.toString().slice(0, 8).toUpperCase()}-BOGO`;
+
+    await axios.post(
+      `https://${shop}/admin/api/${API_VERSION}/price_rules/${priceRuleId}/discount_codes.json`,
+      { discount_code: { code } },
+      { headers: shopifyHeaders(accessToken) }
+    );
+
+    return { priceRuleId, discountCode: code };
+  } catch (e) {
+    console.error('[BundleBoost] Failed to create BOGO discount', e.response?.data || e.message);
+    return null;
+  }
+}
+
 // Sync all discount codes for a bundle:
 // - Deletes old price rules stored in bundle.priceRules
-// - Creates new ones for every tier
+// - Creates new ones for every tier (or one BOGO rule for bundleType 'bogo')
 // Returns the new priceRules array: [{ tierIndex, priceRuleId, discountCode }]
 async function syncBundleDiscounts(shop, accessToken, bundle) {
   // Delete existing price rules first
@@ -75,6 +125,11 @@ async function syncBundleDiscounts(shop, accessToken, bundle) {
   await Promise.all(
     existingRules.map((r) => deletePriceRule(shop, accessToken, r.priceRuleId))
   );
+
+  if (bundle.bundleType === 'bogo') {
+    const result = await createBogoDiscount(shop, accessToken, bundle);
+    return result ? [{ tierIndex: 0, ...result }] : [];
+  }
 
   const tiers = bundle.discountTiers || [];
   const results = await Promise.all(

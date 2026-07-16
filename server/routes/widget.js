@@ -32,26 +32,39 @@ router.get('/bundles', async (req, res) => {
       bundles = await Bundle.find({ shopDomain: shop, isActive: true }).sort({ createdAt: -1 });
     }
 
+    const shapeProduct = (p) => ({
+      productId: p.productId,
+      variantId:  p.variantId,
+      title:      p.title,
+      price:      p.price,
+      quantity:   p.quantity || 1,
+      image:      p.image || '',
+    });
+
     const shaped = bundles.map((b) => ({
       _id: b._id,
       name: b.name,
       title: b.name,
+      bundleType: b.bundleType,
       discountCode: b.discountCode || null,
       priceRules: (b.priceRules || []).map((r) => ({
         tierIndex: r.tierIndex,
         discountCode: r.discountCode,
       })),
-      discountTiers: b.discountTiers?.length
-        ? b.discountTiers
-        : [{ quantity: 2, discountType: 'percentage', discountValue: 10 }],
-      products: (b.products || []).map((p) => ({
-        productId: p.productId,
-        variantId:  p.variantId,
-        title:      p.title,
-        price:      p.price,
-        quantity:   p.quantity || 1,
-        image:      p.image || '',
-      })),
+      discountTiers: b.bundleType === 'bogo'
+        ? []
+        : (b.discountTiers?.length
+          ? b.discountTiers
+          : [{ quantity: 2, discountType: 'percentage', discountValue: 10 }]),
+      products: (b.products || []).map(shapeProduct),
+      // BOGO-specific
+      triggerProducts:   (b.triggerProducts || []).map(shapeProduct),
+      rewardProducts:    (b.rewardProducts || []).map(shapeProduct),
+      bogoDiscountType:  b.bogoDiscountType,
+      bogoDiscountValue: b.bogoDiscountValue,
+      bogoSelRule:       b.bogoSelRule,
+      bogoDisplayTitle:  b.bogoDisplayTitle,
+      bogoSubtitle:      b.bogoSubtitle,
     }));
 
     res.json({ success: true, bundles: shaped });

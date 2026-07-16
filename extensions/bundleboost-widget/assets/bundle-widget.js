@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const BUNDLEBOOST_API = window.BUNDLEBOOST_API || 'https://fool-speculate-pumice.ngrok-free.dev';
+  const BUNDLEBOOST_API = window.BUNDLEBOOST_API || 'https://bundleboost-app.onrender.com';
 
   const scriptTag = document.currentScript ||
     document.querySelector('script[data-bundleboost]');
@@ -259,6 +259,20 @@
       gap: 16px; margin-top: 12px; flex-wrap: wrap;
     }
     .bb-trust-item { font-size: 11px; color: #94a3b8; display: flex; align-items: center; gap: 4px; }
+
+    /* ── BOGO reward picker ── */
+    .bb-item.bb-selectable { cursor: pointer; border-radius: 10px; }
+    .bb-item.bb-selectable:hover { background: #f8fafc; }
+    .bb-item.bb-sel { background: #f0fdf4; }
+    .bb-item-radio {
+      width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
+      border: 2px solid #cbd5e1; display: flex; align-items: center; justify-content: center;
+    }
+    .bb-item.bb-sel .bb-item-radio { border-color: #10b981; background: #10b981; }
+    .bb-item.bb-sel .bb-item-radio::after {
+      content: ''; width: 7px; height: 7px; border-radius: 50%; background: #fff; display: block;
+    }
+    .bb-item-orig { text-decoration: line-through; color: #94a3b8; margin-right: 6px; }
   `;
   document.head.appendChild(css);
 
@@ -545,14 +559,165 @@
     track('widget_view', { bundleId: bundle._id });
   }
 
+  // ── BOGO (Buy X Get Y) ───────────────────────────────────────────────────────
+  function renderBogoBundle(root, bundle) {
+    const triggerProduct = bundle.triggerProducts?.[0] || bundle.products?.[0];
+    const rewards = bundle.rewardProducts || [];
+    const chooseMode = bundle.bogoSelRule === 'choose' && rewards.length > 1;
+
+    const discLabel = bundle.bogoDiscountType === 'free'
+      ? 'FREE'
+      : bundle.bogoDiscountType === 'percentage'
+        ? `${bundle.bogoDiscountValue}% OFF`
+        : `${money(bundle.bogoDiscountValue)} OFF`;
+
+    function rewardPrice(p) {
+      const gross = parseFloat(p.price || 0);
+      const disc  = bundle.bogoDiscountType === 'free' ? gross
+        : bundle.bogoDiscountType === 'percentage' ? gross * bundle.bogoDiscountValue / 100
+        : Math.min(bundle.bogoDiscountValue, gross);
+      return { gross, net: gross - disc };
+    }
+
+    let sel = 0; // selected reward index (choose mode only)
+
+    function triggerHTML() {
+      if (!triggerProduct) return '';
+      const img = triggerProduct.image
+        ? `<img class="bb-prod-img" src="${triggerProduct.image}" alt="${triggerProduct.title}" />`
+        : `<div class="bb-prod-placeholder">📦</div>`;
+      return `
+        <div class="bb-prod">
+          ${img}
+          <div class="bb-prod-info">
+            <div class="bb-prod-title">${triggerProduct.title}</div>
+            <div class="bb-prod-meta"><span class="bb-prod-price">${money(triggerProduct.price)}</span></div>
+          </div>
+        </div>`;
+    }
+
+    function rewardRowHTML(p, i) {
+      const { gross, net } = rewardPrice(p);
+      const img = p.image
+        ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
+        : `<div class="bb-item-placeholder">🎁</div>`;
+      const isSel = chooseMode ? i === sel : true;
+      const priceHTML = net > 0
+        ? `<span class="bb-item-orig">${money(gross)}</span><span>${money(net)}</span>`
+        : `<span>${money(gross)}</span>`;
+      return `
+        <div class="bb-item${chooseMode ? ' bb-selectable' : ''}${isSel ? ' bb-sel' : ''}" data-i="${i}">
+          ${chooseMode ? '<div class="bb-item-radio"></div>' : ''}
+          ${img}
+          <div class="bb-item-info">
+            <div class="bb-item-title">${p.title}</div>
+            <div class="bb-item-price">${priceHTML}</div>
+          </div>
+          <span class="bb-pill bb-pill-green">${discLabel}</span>
+        </div>`;
+    }
+
+    function footerHTML() {
+      const reward = chooseMode ? rewards[sel] : null;
+      const totalSaved = chooseMode
+        ? rewardPrice(reward).gross - rewardPrice(reward).net
+        : rewards.reduce((sum, p) => sum + (rewardPrice(p).gross - rewardPrice(p).net), 0);
+      const btnLabel = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
+      return `
+        <div class="bb-ft">
+          <div class="bb-summary">
+            <div class="bb-total-label">You save</div>
+            <div class="bb-savings-pill">${money(totalSaved)}</div>
+          </div>
+          <button class="bb-btn" id="bb-btn">${btnLabel}</button>
+          <div class="bb-trust">
+            <span class="bb-trust-item">🔒 Secure checkout</span>
+            <span class="bb-trust-item">🚚 Fast shipping</span>
+          </div>
+        </div>`;
+    }
+
+    function render() {
+      root.innerHTML = `
+        <div class="bb-hd">
+          <span class="bb-hd-icon">🎁</span>
+          <div>
+            <div class="bb-hd-title">${bundle.bogoDisplayTitle || bundle.name}</div>
+            ${bundle.bogoSubtitle ? `<div class="bb-hd-sub">${bundle.bogoSubtitle}</div>` : ''}
+          </div>
+        </div>
+        ${triggerHTML()}
+        <div class="bb-section-label">${chooseMode ? 'Choose your free gift' : 'Included with this purchase'}</div>
+        <div class="bb-items">${rewards.map(rewardRowHTML).join('')}</div>
+        ${footerHTML()}`;
+
+      if (chooseMode) {
+        root.querySelectorAll('.bb-item.bb-selectable').forEach((el) => {
+          el.addEventListener('click', () => {
+            sel = parseInt(el.dataset.i, 10);
+            render();
+          });
+        });
+      }
+
+      root.querySelector('#bb-btn').addEventListener('click', async () => {
+        const btn = root.querySelector('#bb-btn');
+        btn.textContent = 'Adding…';
+        btn.disabled = true;
+        try {
+          const chosen = chooseMode ? [rewards[sel]] : rewards;
+          const items = chosen
+            .map((p) => ({ id: parseInt(p.variantId || p.productId, 10), quantity: p.quantity || 1,
+              properties: { '_bundle': bundle.name, '_bogo_gift': discLabel } }))
+            .filter((item) => item.id && !isNaN(item.id));
+
+          if (!items.length) throw new Error('No valid variant IDs');
+
+          const r = await fetch('/cart/add.js', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items }),
+          });
+
+          if (r.ok) {
+            const activeCode = (bundle.priceRules || [])[0]?.discountCode || bundle.discountCode;
+            if (activeCode) fetch(`/discount/${encodeURIComponent(activeCode)}`).catch(() => {});
+
+            openCartDrawer();
+            btn.textContent = '✓ Added to Cart!';
+            btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
+            const saved = chosen.reduce((sum, p) => sum + (rewardPrice(p).gross - rewardPrice(p).net), 0);
+            track('add_to_cart', { bundleId: bundle._id, quantity: items.length, discountSaved: parseFloat(saved.toFixed(2)) });
+            setTimeout(() => {
+              btn.textContent = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
+              btn.style.background = '';
+              btn.disabled = false;
+            }, 2500);
+          } else {
+            throw new Error('Cart error');
+          }
+        } catch (e) {
+          console.error('[BundleBoost]', e);
+          btn.textContent = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
+          btn.disabled = false;
+        }
+      });
+    }
+
+    render();
+    track('widget_view', { bundleId: bundle._id });
+  }
+
   // ── Main init ──────────────────────────────────────────────────────────────
   async function init() {
     const [bundles, shopifyProduct] = await Promise.all([fetchBundles(), fetchProduct()]);
     if (!bundles.length) return;
 
     const bundle = bundles[0];
+    const isBogo = bundle.bundleType === 'bogo';
     const tiers  = bundle.discountTiers || [];
-    if (!tiers.length) return;
+    if (!isBogo && !tiers.length) return;
+    if (isBogo && !(bundle.rewardProducts || []).length) return;
 
     const anchor =
       document.querySelector('form[action*="/cart/add"]') ||
@@ -568,8 +733,10 @@
     root.id = 'bb-root';
 
     try {
-      // Multi-product bundle: has 2+ different products stored → show FBP-style
-      if (bundle.products && bundle.products.length >= 2) {
+      if (isBogo) {
+        renderBogoBundle(root, bundle);
+      } else if (bundle.products && bundle.products.length >= 2) {
+        // Multi-product bundle: has 2+ different products stored → show FBP-style
         renderMultiProductBundle(root, bundle);
       } else {
         // Volume discount: single product with quantity tiers

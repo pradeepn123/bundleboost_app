@@ -653,31 +653,6 @@
 .bf-input-counted .bf-input { padding-right: 48px; }
 .bf-input-count { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: #8c9196; pointer-events: none; }
 
-/* ── Tutorial banner ─────────────────────────────────────────────────────── */
-.tut-banner {
-  display: flex; align-items: stretch; gap: 0;
-  background: #fff; border: 1px solid #e1e3e5; border-radius: 10px;
-  overflow: hidden; margin-bottom: 16px;
-  position: relative;
-}
-.tut-banner__thumb {
-  width: 200px; flex-shrink: 0;
-  background: linear-gradient(135deg, #e8f0fe 0%, #dde9fb 100%);
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  padding: 20px 16px; gap: 12px; text-align: center;
-  border-right: 1px solid #e1e3e5;
-}
-.tut-banner__play { cursor: pointer; }
-.tut-banner__thumb-txt { font-size: 13px; color: #202223; line-height: 1.4; }
-.tut-banner__highlight { font-weight: 700; font-size: 14px; }
-.tut-banner__offer { color: #e03d2f; }
-.tut-banner__body { flex: 1; padding: 20px 24px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-.tut-banner__title { font-size: 14px; font-weight: 600; color: #202223; }
-.tut-banner__desc  { font-size: 13px; color: #6d7175; }
-.tut-banner__btn   { align-self: flex-start; margin-top: 6px; }
-.tut-banner__close { position: absolute; top: 10px; right: 12px; font-size: 18px; color: #8c9196; letter-spacing: 2px; }
-
 /* ── Fixed bundle product list ───────────────────────────────────────────── */
 .fp-prod-list { border-top: 1px solid #e1e3e5; }
 .fp-prod-row {

@@ -896,34 +896,6 @@ function Alerts({ error, onClearError, success }) {
   );
 }
 
-// ── TutorialBanner ────────────────────────────────────────────────────────────
-function TutorialBanner({ bundleName }) {
-  const [dismissed, setDismissed] = useState(false);
-  if (dismissed) return null;
-  return (
-    <div className="tut-banner">
-      <div className="tut-banner__thumb">
-        <div className="tut-banner__play">
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-            <circle cx="14" cy="14" r="14" fill="#FF0000"/>
-            <polygon points="11,9 21,14 11,19" fill="white"/>
-          </svg>
-        </div>
-        <div className="tut-banner__thumb-txt">
-          How to create a<br/>
-          <span className="tut-banner__highlight">{bundleName} <span className="tut-banner__offer">offer</span></span>
-        </div>
-      </div>
-      <div className="tut-banner__body">
-        <div className="tut-banner__title">Watch the video to learn how to create a {bundleName}</div>
-        <div className="tut-banner__desc">A quick walkthrough of the {bundleName} creation flow and options.</div>
-        <button className="bf-btn bf-btn--secondary tut-banner__btn">▶ Watch tutorial</button>
-      </div>
-      <button className="tut-banner__close bf-btn--icon" onClick={() => setDismissed(true)}>···</button>
-    </div>
-  );
-}
-
 // ── PresentationCards ─────────────────────────────────────────────────────────
 const PRES_OPTS = [
   {
@@ -1515,10 +1487,6 @@ export default function BundleForm() {
   // ── Fixed Bundle layout ──────────────────────────────────────────────────────
   if (bundleType === 'fixed') return (
     <PageShell>
-      <div className="bf-container--mid">
-        <TutorialBanner bundleName="Fixed bundle" />
-      </div>
-
       <div className="bf-container bf-grid">
         <div>
           {/* Included products */}
