@@ -1,4 +1,5 @@
 const axios = require('axios');
+const jwt   = require('jsonwebtoken');
 const Shop  = require("../models/Shop");
 
 async function refreshAccessToken(shop) {
@@ -27,11 +28,34 @@ async function refreshAccessToken(shop) {
   }
 }
 
-async function verifySession(req, res, next) {
-  const shopDomain = req.session?.shopDomain || req.query.shop;
+// Verifies a Shopify session token (JWT) issued by App Bridge's window.shopify.idToken().
+// Throws if the signature, audience, or expiry don't check out. Returns the shop domain
+// from the token's `dest` claim — this is the only trustworthy source of "which shop is
+// this request for," since it's cryptographically signed by Shopify, unlike a client-
+// supplied `?shop=` query param which anyone can set to any value.
+function verifyShopifySessionToken(token) {
+  const payload = jwt.verify(token, process.env.SHOPIFY_API_SECRET, {
+    algorithms: ['HS256'],
+    audience: process.env.SHOPIFY_API_KEY,
+    clockTolerance: 5,
+  });
+  const dest = new URL(payload.dest);
+  return dest.hostname;
+}
 
-  if (!shopDomain) {
-    return res.status(401).json({ error: "Unauthorized: no shop in session" });
+async function verifySession(req, res, next) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+
+  if (!token) {
+    return res.status(401).json({ error: "Unauthorized: missing session token" });
+  }
+
+  let shopDomain;
+  try {
+    shopDomain = verifyShopifySessionToken(token);
+  } catch (err) {
+    return res.status(401).json({ error: "Unauthorized: invalid session token" });
   }
 
   try {
@@ -42,7 +66,9 @@ async function verifySession(req, res, next) {
 
     let accessToken = shop.accessToken;
 
-    // Auto-refresh if token is expired (with 5-min buffer)
+    // Auto-refresh if token is expired (with 5-min buffer) — only relevant for the rare
+    // shop still holding a legacy online token; offline tokens (the default since the
+    // grant_options[]=per-user fix) don't expire and have no refresh token.
     if (shop.tokenExpiresAt && shop.refreshToken) {
       const fiveMinFromNow = new Date(Date.now() + 5 * 60 * 1000);
       if (shop.tokenExpiresAt < fiveMinFromNow) {

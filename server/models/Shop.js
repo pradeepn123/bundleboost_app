@@ -24,27 +24,11 @@ const shopSchema = new mongoose.Schema(
     },
     billingChargeId: { type: String },
     currency: { type: String, default: 'USD' },
+    // Widget appearance, keyed per bundle type: { fixed: {...}, volume: {...}, bogo: {...}, mix_match: {...} }
+    // See server/utils/customization.js for the shape of each type's settings and defaults.
     customization: {
       type: Object,
-      default: {
-        bgType: 'transparent',
-        bgColor: '#FFFFFF',
-        borderColor: '#CBCBCB',
-        borderWidth: 1,
-        borderRadius: 8,
-        buttonBgColor: '#262626',
-        buttonTextColor: '#FFFFFF',
-        textColor: '#191919',
-        fontFamily: '',
-        fontSize: 14,
-        variantBgColor: '#fafafa',
-        variantBorderColor: '#EBEBEB',
-        badgeEnabled: false,
-        badgeBgColor: '#008060',
-        badgeTextColor: '#FFFFFF',
-        customCss: '',
-        customJs: '',
-      },
+      default: {},
     },
     isActive: {
       type: Boolean,

@@ -4,8 +4,6 @@ const axios   = require("axios");
 const Shop    = require("../models/Shop");
 const Nonce   = require("../models/Nonce");
 
-const { installScriptTag } = require('../controllers/scriptTag');
-
 const router = express.Router();
 
 // Step 1 — redirect merchant to Shopify OAuth consent screen
@@ -23,14 +21,17 @@ router.get("/", async (req, res) => {
     { upsert: true }
   );
 
+  // No grant_options[]=per-user here — that requests a short-lived "online" token
+  // tied to the installing staff member's session (expires in hours). This app runs
+  // background work (price rule sync, order webhooks) outside any user session, so
+  // it needs the permanent "offline" token Shopify issues by default.
   const redirectUri = `${process.env.APP_URL}/auth/callback`;
   const installUrl =
     `https://${shop}/admin/oauth/authorize` +
     `?client_id=${process.env.SHOPIFY_API_KEY}` +
     `&scope=${process.env.SHOPIFY_SCOPES}` +
     `&state=${nonce}` +
-    `&redirect_uri=${redirectUri}` +
-    `&grant_options[]=per-user`;
+    `&redirect_uri=${redirectUri}`;
 
   console.log('[Auth] OAuth started for', shop, '| scopes:', process.env.SHOPIFY_SCOPES);
 
@@ -127,8 +128,6 @@ router.get("/callback", async (req, res) => {
       update,
       { upsert: true, returnDocument: "after" }
     );
-
-    await installScriptTag(shop, access_token, process.env.APP_URL);
 
     req.session.shopDomain = shop;
 

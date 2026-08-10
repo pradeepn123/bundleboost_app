@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Spinner } from '@shopify/polaris';
+import { Spinner, Button } from '@shopify/polaris';
 import { useNavigate, useParams } from 'react-router-dom';
-import { createBundle, getBundle, updateBundle, searchProducts } from '../api/bundles';
+import { createBundle, getBundle, updateBundle, deleteBundle, searchProducts, getAbTest, startAbTest, stopAbTest } from '../api/bundles';
 import { useCurrency } from '../hooks/useCurrency';
 import {
   IconHelpCircle, IconBack, IconChevron, IconSearch,
@@ -16,6 +16,17 @@ const EMPTY_TIER = {
   tierTitle: '', tierLabel: '', tierTag: '', badge: '',
   selectedByDefault: false, allowExtra: false,
 };
+
+// Splits a stored ISO datetime back into local <input type="date"/"time"> string values.
+function splitDateTime(iso) {
+  if (!iso) return ['', ''];
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return ['', ''];
+  const pad = n => String(n).padStart(2, '0');
+  const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return [date, time];
+}
 
 // ── Toggle ─────────────────────────────────────────────────────────────────────
 function Toggle({ on, onChange }) {
@@ -335,16 +346,20 @@ function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove 
     <div className="opt-card">
       {/* header */}
       <div className="opt-card__hd">
-        <span className="opt-card__label">OPTION {index + 1}</span>
+        <div className="opt-card__hd-l">
+          <span className="opt-card__num">{index + 1}</span>
+          <span className="opt-card__label">Option {index + 1}</span>
+        </div>
         {canRemove && (
-          <button className="bf-btn--icon opt-card__del" onClick={onRemove} title="Remove option">
+          <button className="opt-card__del" onClick={onRemove} title="Remove option">
             <IconTrash />
           </button>
         )}
       </div>
 
-      {/* row 1: Quantity | Discount type | Value */}
       <div className="opt-card__body">
+        {/* Pricing */}
+        <div className="opt-card__section-label">Pricing</div>
         <div className="opt-card__row1">
           <div className="opt-card__field">
             <label className="bf-label--sm">Quantity</label>
@@ -378,7 +393,10 @@ function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove 
           </div>
         </div>
 
-        {/* row 2: Title | Label | Badge */}
+        <div className="opt-card__divider" />
+
+        {/* Display */}
+        <div className="opt-card__section-label">Display <span className="opt-card__section-label-opt">(optional)</span></div>
         <div className="opt-card__row2">
           <div className="opt-card__field opt-card__field--grow">
             <label className="bf-label--sm">Title</label>
@@ -408,6 +426,8 @@ function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove 
           </div>
         </div>
 
+        <div className="opt-card__divider" />
+
         {/* checkboxes */}
         <label className="opt-card__chk-row">
           <input
@@ -415,7 +435,10 @@ function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove 
             onChange={e => onChange('selectedByDefault', e.target.checked)}
             className="bf-checkbox"
           />
-          <span className="opt-card__chk-lbl">Selected by default</span>
+          <div>
+            <span className="opt-card__chk-lbl">Selected by default</span>
+            <div className="opt-card__chk-help">Customers will see this option pre-selected when they land on the product page.</div>
+          </div>
         </label>
         {isLast && (
           <label className="opt-card__chk-row">
@@ -424,7 +447,10 @@ function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove 
               onChange={e => onChange('allowExtra', e.target.checked)}
               className="bf-checkbox"
             />
-            <span className="opt-card__chk-lbl">Allow users to buy extra items with this discount option</span>
+            <div>
+              <span className="opt-card__chk-lbl">Allow extra items</span>
+              <div className="opt-card__chk-help">Customers can buy more than {tier.quantity} units and still get this discount.</div>
+            </div>
           </label>
         )}
       </div>
@@ -433,7 +459,11 @@ function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove 
 }
 
 // ── BundlePreview ──────────────────────────────────────────────────────────────
-function BundlePreview({ tiers, currency, products, name }) {
+function BundlePreview({
+  tiers, currency, products, name,
+  discountLabel = 'BUNDLE', showPricePerItem = false, hideCompareAtPrice = false,
+  variantsAllowed = false, variantSelector = 'dropdown',
+}) {
   const defaultSel = tiers.findIndex(t => t.selectedByDefault);
   const [selIdx, setSelIdx] = useState(defaultSel >= 0 ? defaultSel : 1 < tiers.length ? 1 : 0);
   useEffect(() => {
@@ -469,9 +499,27 @@ function BundlePreview({ tiers, currency, products, name }) {
         <span className="vol-prev__bar-price">{currency}{unitPrice.toFixed(2)}</span>
       </div>
 
+      {/* Variant picker (illustrative — real options are fetched live on the storefront) */}
+      {variantsAllowed && (
+        variantSelector === 'swatches' ? (
+          <div className="vol-prev__swatches">
+            {['#111827', '#dc2626', '#2563eb'].map((c, i) => (
+              <span key={c} className={`vol-prev__swatch${i === 0 ? ' vol-prev__swatch--sel' : ''}`} style={{ background: c }} />
+            ))}
+          </div>
+        ) : (
+          <select className="vol-prev__variant-select" disabled>
+            <option>Select variant</option>
+          </select>
+        )
+      )}
+
       {/* Widget */}
       <div className="vol-prev__widget">
-        <div className="vol-prev__widget-title">{name || 'Buy more, Save more'}</div>
+        <div className="vol-prev__widget-title-row">
+          <div className="vol-prev__widget-title">{name || 'Buy more, Save more'}</div>
+          {discountLabel && <span className="vol-prev__label-badge">{discountLabel}</span>}
+        </div>
 
         {tiers.map((t, i) => {
           const net    = calcNet(t);
@@ -496,10 +544,13 @@ function BundlePreview({ tiers, currency, products, name }) {
                   <span className="vol-prev__opt-label">{label}</span>
                 </div>
                 <div className="vol-prev__opt-r">
-                  {net < gross && <span className="vol-prev__orig">{currency}{gross.toFixed(2)}</span>}
+                  {net < gross && !hideCompareAtPrice && <span className="vol-prev__orig">{currency}{gross.toFixed(2)}</span>}
                   <span className="vol-prev__price">{currency}{net.toFixed(2)}</span>
                 </div>
               </div>
+              {showPricePerItem && (
+                <div className="vol-prev__per-item">{currency}{(net / t.quantity).toFixed(2)} each</div>
+              )}
             </div>
           );
         })}
@@ -988,35 +1039,298 @@ function PresentationCards({ value, onChange }) {
 }
 
 // ── FixedBundlePreview ────────────────────────────────────────────────────────
-function FixedBundlePreview({ products, currency, discType, discValue, name }) {
+function FixedBundlePreview({ products, currency, discType, discValue, name, heroProductId }) {
   const total = products.reduce((s, p) => s + parseFloat(p.price || 0) * (p.quantity || 1), 0);
   const disc  = discType === 'percentage'
     ? total * (discValue / 100)
     : Math.min(discValue, total);
   const net   = total - disc;
+  const hero  = (heroProductId && products.find(p => p.productId === heroProductId)) || products[0];
 
   return (
-    <div className="fp-prev">
-      <div className="fp-prev__title">{name || 'Bundle Product'}</div>
-      <div className="fp-prev__price-row">
-        {disc > 0 && <span className="fp-prev__orig">{currency}{total.toFixed(2)}</span>}
-        <span className="fp-prev__net">{currency}{net.toFixed(2)}</span>
+    <div className="vol-prev">
+      <div className="vol-prev__hero">
+        {hero?.image
+          ? <img src={hero.image} alt="" className="vol-prev__hero-img" />
+          : <div className="vol-prev__hero-empty">📦</div>}
       </div>
-      <div className="fp-prev__items">
-        {products.map(p => (
-          <div key={p.productId} className="fp-prev__item">
-            <div className="fp-prev__item-thumb">
-              {p.image
-                ? <img src={p.image} alt="" />
-                : <span className="bf-thumb-emoji bf-thumb-emoji--sm">📦</span>}
+
+      <div className="vol-prev__bar">
+        <span className="vol-prev__bar-name">{name || 'Fixed bundle'}</span>
+        <span className="vol-prev__bar-price">{currency}{net.toFixed(2)}</span>
+      </div>
+
+      <div className="vol-prev__widget">
+        <div className="vol-prev__widget-title-row">
+          <div className="vol-prev__widget-title">Bundle &amp; save</div>
+        </div>
+
+        {products.length === 0 ? (
+          <div className="fp-prev__empty">Add products to see preview</div>
+        ) : (
+          <>
+            {products.map(p => (
+              <div key={p.productId} className="vol-prev__item">
+                <div className="vol-prev__item-thumb">
+                  {p.image
+                    ? <img src={p.image} alt="" />
+                    : <span className="bf-thumb-emoji bf-thumb-emoji--sm">📦</span>}
+                </div>
+                <span className="vol-prev__item-name">{p.title}</span>
+                <span className="vol-prev__item-price">{currency}{parseFloat(p.price || 0).toFixed(2)}</span>
+              </div>
+            ))}
+
+            <div className="vol-prev__total-row">
+              <span className="vol-prev__opt-name">Total</span>
+              <span className="vol-prev__opt-r">
+                {disc > 0 && <span className="vol-prev__orig">{currency}{total.toFixed(2)}</span>}
+                <span className="vol-prev__price">{currency}{net.toFixed(2)}</span>
+              </span>
             </div>
-            <span className="fp-prev__item-name">{p.title}</span>
-            <span className="fp-prev__item-price">{currency}{parseFloat(p.price || 0).toFixed(2)}</span>
-          </div>
-        ))}
+
+            <button className="vol-prev__cta">Add bundle to cart</button>
+          </>
+        )}
       </div>
-      {products.length === 0 && (
-        <div className="fp-prev__empty">Add products to see preview</div>
+    </div>
+  );
+}
+
+// ── Shared header + alerts wrapper ───────────────────────────────────────────────
+function PageShell({
+  children, isEditing, selTypeName, pickerOpen, products,
+  onAddProduct, onClosePicker, onBack, saving, onSave, error, onClearError, success,
+}) {
+  const navigate = useNavigate();
+  return (
+    <div className="bf-page">
+      {pickerOpen && (
+        <ProductPicker
+          selectedIds={products.map(p => p.productId)}
+          onAdd={onAddProduct}
+          onClose={onClosePicker}
+        />
+      )}
+      <div className="bf-header">
+        <div className="bf-header__left">
+          {!isEditing && (
+            <button className="bf-back-btn" onClick={onBack}><IconBack /></button>
+          )}
+          <span className="bf-header__title">
+            {isEditing ? 'Edit bundle' : `Create ${selTypeName}`}
+          </span>
+        </div>
+        <div className="bf-header__right">
+          <Button onClick={() => navigate('/bundles')}>Discard</Button>
+          <Button variant="primary" loading={saving} onClick={onSave}>Save</Button>
+        </div>
+      </div>
+      <Alerts error={error} onClearError={onClearError} success={success} />
+      {children}
+    </div>
+  );
+}
+
+// ── A/B test modal ───────────────────────────────────────────────────────────
+function ABTestModal({ bundleId, currency, currentTitle, currentDiscountType, currentDiscountValue, onClose }) {
+  const [loading, setLoading] = useState(true);
+  const [test, setTest] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  // Setup-form state (only used when there's no test yet)
+  const [variantTitle, setVariantTitle] = useState('');
+  const [variantDiscType, setVariantDiscType] = useState(currentDiscountType || 'percentage');
+  const [variantDiscValue, setVariantDiscValue] = useState(currentDiscountValue ?? 10);
+  const [split, setSplit] = useState(50);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    getAbTest(bundleId)
+      .then(r => { setTest(r.data.test); setStats(r.data.stats || null); })
+      .catch(() => setError('Failed to load A/B test'))
+      .finally(() => setLoading(false));
+  }, [bundleId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const start = async () => {
+    if (!variantTitle.trim() && Number(variantDiscValue) === Number(currentDiscountValue)) {
+      setError('Change the title or the discount value so there\'s something to test.');
+      return;
+    }
+    setBusy(true); setError(null);
+    try {
+      await startAbTest(bundleId, {
+        trafficSplitB: Number(split),
+        variant: {
+          displayTitle: variantTitle.trim() || undefined,
+          discountType: variantDiscType,
+          discountValue: Number(variantDiscValue),
+        },
+      });
+      load();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to start test');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async (applyWinner) => {
+    setBusy(true); setError(null);
+    try {
+      await stopAbTest(bundleId, applyWinner);
+      load();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to stop test');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fmtPct = (v) => `${(v || 0).toFixed(1)}%`;
+  const leader = stats && (stats.B.conversionRate > stats.A.conversionRate ? 'B' : stats.A.conversionRate > stats.B.conversionRate ? 'A' : null);
+
+  return (
+    <div className="picker-overlay" onClick={onClose}>
+      <div className="picker-modal abtest-modal" onClick={e => e.stopPropagation()}>
+        <div className="picker-header">
+          <span className="picker-header__title">A/B test</span>
+          <button className="bf-btn--icon" onClick={onClose}><IconClose /></button>
+        </div>
+
+        <div className="abtest-body">
+          {loading ? (
+            <div className="picker-loading"><div className="picker-spinner" /><div className="picker-loading__txt">Loading…</div></div>
+          ) : error && !test ? (
+            <div className="picker-empty">{error}</div>
+          ) : !test || test.status === 'completed' ? (
+            <>
+              {test?.status === 'completed' && (
+                <div className="abtest-prev-result">
+                  Previous test ended{test.winner ? ` — variant ${test.winner} won` : ''}.
+                </div>
+              )}
+              <p className="bf-help bf-help--mb12">
+                Split traffic between your current bundle (A) and a variant (B) to see which converts better.
+              </p>
+
+              <div className="bf-form-row">
+                <label className="bf-label">Variant B title <span className="bf-label-opt">(optional)</span></label>
+                <input className="bf-input" value={variantTitle} onChange={e => setVariantTitle(e.target.value)}
+                  placeholder={currentTitle || 'Try a different title'} />
+              </div>
+
+              <div className="opt-card__row1" style={{ marginTop: 4 }}>
+                <div className="opt-card__field opt-card__field--grow">
+                  <label className="bf-label--sm">Variant B discount type</label>
+                  <SelectWrap value={variantDiscType} onChange={e => setVariantDiscType(e.target.value)}>
+                    <option value="percentage">Percentage discount</option>
+                    <option value="fixed">Fixed amount off</option>
+                  </SelectWrap>
+                </div>
+                <div className="opt-card__field">
+                  <label className="bf-label--sm">Value</label>
+                  <div className="bf-input-sfx">
+                    <input type="number" min={0} className="bf-input" value={variantDiscValue}
+                      onChange={e => setVariantDiscValue(e.target.value)} />
+                    <span className="bf-input-sfx__text">{variantDiscType === 'fixed' ? currency : '%'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bf-form-row">
+                <label className="bf-label">Traffic to variant B: {split}%</label>
+                <input type="range" min={10} max={90} value={split} onChange={e => setSplit(e.target.value)}
+                  className="abtest-slider" />
+              </div>
+
+              {error && <div className="bf-alert bf-alert--error">{error}</div>}
+
+              <Button variant="primary" fullWidth loading={busy} onClick={start}>Start test</Button>
+            </>
+          ) : (
+            <>
+              <div className="abtest-results">
+                {['A', 'B'].map(v => (
+                  <div key={v} className={`abtest-col${leader === v ? ' abtest-col--leader' : ''}`}>
+                    <div className="abtest-col__hd">
+                      Variant {v}{v === 'B' ? ' (test)' : ' (original)'}
+                      {leader === v && <span className="abtest-col__badge">Leading</span>}
+                    </div>
+                    <div className="abtest-stat"><span>{stats[v].views}</span> views</div>
+                    <div className="abtest-stat"><span>{stats[v].cartAdds}</span> added to cart</div>
+                    <div className="abtest-stat"><span>{fmtPct(stats[v].conversionRate)}</span> conversion</div>
+                    <div className="abtest-stat"><span>{stats[v].purchases}</span> purchases</div>
+                    <div className="abtest-stat"><span>{currency}{stats[v].revenue.toFixed(2)}</span> revenue</div>
+                  </div>
+                ))}
+              </div>
+              <p className="bf-help bf-help--mb12">
+                Started {new Date(test.startedAt).toLocaleDateString()}. Stopping lets you keep the original, switch everyone to variant B, or just end the test with no change.
+              </p>
+              {error && <div className="bf-alert bf-alert--error">{error}</div>}
+              <div className="del-confirm__btns" style={{ width: '100%' }}>
+                <Button onClick={() => stop(null)} disabled={busy}>Just stop</Button>
+                <Button onClick={() => stop('A')} disabled={busy}>Keep original (A)</Button>
+                <Button variant="primary" onClick={() => stop('B')} loading={busy}>Apply variant B</Button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Shared sidebar ──────────────────────────────────────────────────────────────
+function Sidebar({
+  preview, isActive, onActiveChange,
+  bundleId, isEditing, currency, currentTitle, currentDiscountType, currentDiscountValue,
+  bundleType,
+}) {
+  const navigate = useNavigate();
+  const [showAbModal, setShowAbModal] = useState(false);
+
+  const goToCustomize = () => {
+    let shop = '';
+    try { shop = localStorage.getItem('bb_shop') || ''; } catch {}
+    const type = bundleType === 'mix_match' ? 'mix_match' : (bundleType || 'fixed');
+    navigate(`/customization?type=${type}${shop ? `&shop=${shop}` : ''}`);
+  };
+
+  return (
+    <div className="bf-grid__sidebar">
+      <div className="sidebar-card">
+        <div className="sidebar-card__title">Status</div>
+        <SelectWrap value={isActive ? 'active' : 'draft'} onChange={e => onActiveChange(e.target.value === 'active')}>
+          <option value="active">Active</option>
+          <option value="draft">Draft</option>
+        </SelectWrap>
+        <Button fullWidth disabled={!isEditing} onClick={() => setShowAbModal(true)}>
+          {isEditing ? 'Run A/B test' : 'Save bundle to enable A/B test'}
+        </Button>
+      </div>
+      <div className="sidebar-preview">
+        <div className="sidebar-preview__hd">
+          <span className="sidebar-preview__title">Preview</span>
+          <button className="sidebar-preview__customize" onClick={goToCustomize}>Customize</button>
+        </div>
+        <div className="sidebar-preview__body">{preview}</div>
+      </div>
+
+      {showAbModal && (
+        <ABTestModal
+          bundleId={bundleId}
+          currency={currency}
+          currentTitle={currentTitle}
+          currentDiscountType={currentDiscountType}
+          currentDiscountValue={currentDiscountValue}
+          onClose={() => setShowAbModal(false)}
+        />
       )}
     </div>
   );
@@ -1033,6 +1347,7 @@ export default function BundleForm() {
   const [step,          setStep]          = useState(isEditing ? 2 : 1);
   const [loading,       setLoading]       = useState(isEditing);
   const [saving,        setSaving]        = useState(false);
+  const [deleting,      setDeleting]      = useState(false);
   const [error,         setError]         = useState(null);
   const [success,       setSuccess]       = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1067,6 +1382,7 @@ export default function BundleForm() {
   // Volume / general advanced state
   const [appliesToType,    setAppliesToType]    = useState('all');
   const [bundleDisplayTitle, setBundleDisplayTitle] = useState('');
+  const [heroProductId,    setHeroProductId]    = useState('');
   const [variantsAllowed,  setVariantsAllowed]  = useState(false);
   const [variantSelector,  setVariantSelector]  = useState('dropdown');
   const [discountLabelText, setDiscountLabelText] = useState('BUNDLE');
@@ -1075,6 +1391,8 @@ export default function BundleForm() {
   const [startDate,        setStartDate]        = useState('');
   const [startTime,        setStartTime]        = useState('');
   const [hasEndTime,       setHasEndTime]       = useState(false);
+  const [endDate,          setEndDate]          = useState('');
+  const [endTime,          setEndTime]          = useState('');
   const [publishOnPos,     setPublishOnPos]     = useState(false);
 
   // ── Load bundle on edit ──────────────────────────────────────────────────────
@@ -1090,6 +1408,22 @@ export default function BundleForm() {
         setPresentation(b.cartPresentation || 'separate');
         setProducts(b.products || []);
         setDiscountTiers(b.discountTiers?.length ? b.discountTiers : [{ ...EMPTY_TIER }]);
+        if (b.bundleType === 'fixed' && b.discountTiers?.length) {
+          setFixedDiscType(b.discountTiers[0].discountType || 'percentage');
+          setFixedDiscValue(b.discountTiers[0].discountValue ?? 10);
+        }
+        setBundleDisplayTitle(b.displayTitle || '');
+        setHeroProductId(b.heroProductId || '');
+        setVariantsAllowed(b.variantsAllowed || false);
+        setVariantSelector(b.variantSelector || 'dropdown');
+        setDiscountLabelText(b.discountLabel || 'BUNDLE');
+        setShowPricePerItem(b.showPricePerItem || false);
+        setHideCompareAt(b.hideCompareAtPrice || false);
+        const [sDate, sTime] = splitDateTime(b.startAt);
+        setStartDate(sDate); setStartTime(sTime);
+        const [eDate, eTime] = splitDateTime(b.endAt);
+        setHasEndTime(Boolean(b.endAt));
+        setEndDate(eDate); setEndTime(eTime);
         if (b.bundleType === 'bogo') {
           setBogoTemplate(b.bogoTemplate || 'addons');
           setTriggerType(b.triggerType || 'specific');
@@ -1222,7 +1556,22 @@ export default function BundleForm() {
         cartPresentation: presentation,
         ...(bundleType === 'bogo'
           ? { triggerProducts, rewardProducts, bogoTemplate, triggerType, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle }
-          : { discountTiers, products }),
+          : {
+              // Fixed bundles configure their discount via the Type/Value fields (fixedDiscType/
+              // fixedDiscValue), not the tier editor — synthesize a single-tier array from those
+              // so the storefront widget (which always reads discountTiers[0]) shows the right discount.
+              discountTiers: bundleType === 'fixed'
+                ? [{ quantity: 1, discountType: fixedDiscType, discountValue: fixedDiscType === 'none' ? 0 : fixedDiscValue }]
+                : discountTiers,
+              products,
+              displayTitle: bundleDisplayTitle.trim(),
+              heroProductId,
+              variantsAllowed, variantSelector,
+              discountLabel: discountLabelText.trim() || 'BUNDLE',
+              showPricePerItem, hideCompareAtPrice: hideCompareAt,
+              startAt: startDate ? new Date(`${startDate}T${startTime || '00:00'}`).toISOString() : null,
+              endAt: (hasEndTime && endDate) ? new Date(`${endDate}T${endTime || '00:00'}`).toISOString() : null,
+            }),
       };
       isEditing ? await updateBundle(id, payload) : await createBundle(payload);
       setSuccess(true);
@@ -1231,6 +1580,18 @@ export default function BundleForm() {
       setError(err.response?.data?.error || 'Failed to save bundle');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // ── Delete ───────────────────────────────────────────────────────────────────
+  const handleDelete = async () => {
+    setDeleting(true); setError(null);
+    try {
+      await deleteBundle(id);
+      navigate('/bundles');
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to delete bundle');
+      setDeleting(false);
     }
   };
 
@@ -1299,10 +1660,8 @@ export default function BundleForm() {
             <span className="bf-header__title">Create Buy X Get Y</span>
           </div>
           <div className="bf-header__right">
-            <button className="bf-btn bf-btn--secondary" onClick={() => navigate('/bundles')}>Discard</button>
-            <button className="bf-btn bf-btn--primary" disabled={saving} onClick={handleSubmit}>
-              {saving ? 'Saving…' : 'Save'}
-            </button>
+            <Button onClick={() => navigate('/bundles')}>Discard</Button>
+            <Button variant="primary" loading={saving} onClick={handleSubmit}>Save</Button>
           </div>
         </div>
 
@@ -1398,6 +1757,23 @@ export default function BundleForm() {
                 <Toggle on={showOnPage} onChange={setShowOnPage} />
               </div>
             </div>
+
+            {/* Delete */}
+            {isEditing && (
+              <div className="bf-delete-wrap">
+                {!confirmDelete ? (
+                  <Button variant="primary" tone="critical" onClick={() => setConfirmDelete(true)}>Delete bundle</Button>
+                ) : (
+                  <div className="del-confirm">
+                    <p className="del-confirm__txt">Are you sure you want to delete this bundle? This cannot be undone.</p>
+                    <div className="del-confirm__btns">
+                      <Button onClick={() => setConfirmDelete(false)} disabled={deleting}>Cancel</Button>
+                      <Button variant="primary" tone="critical" onClick={handleDelete} loading={deleting}>Delete bundle</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="bf-grid__sidebar">
@@ -1432,61 +1808,16 @@ export default function BundleForm() {
   // ── Step 2: Standard bundle config ──────────────────────────────────────────
   const selType = BUNDLE_TYPES.find(t => t.id === bundleType) || BUNDLE_TYPES[0];
 
-  // Shared header + alerts wrapper
-  const PageShell = ({ children }) => (
-    <div className="bf-page">
-      {pickerOpen && (
-        <ProductPicker
-          selectedIds={products.map(p => p.productId)}
-          onAdd={addProduct}
-          onClose={() => setPickerOpen(false)}
-        />
-      )}
-      <div className="bf-header">
-        <div className="bf-header__left">
-          {!isEditing && (
-            <button className="bf-back-btn" onClick={() => setStep(1)}><IconBack /></button>
-          )}
-          <span className="bf-header__title">
-            {isEditing ? 'Edit bundle' : `Create ${selType.name}`}
-          </span>
-        </div>
-        <div className="bf-header__right">
-          <button className="bf-btn bf-btn--secondary" onClick={() => navigate('/bundles')}>Discard</button>
-          <button className="bf-btn bf-btn--primary" disabled={saving} onClick={handleSubmit}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </div>
-      <Alerts error={error} onClearError={() => setError(null)} success={success} />
-      {children}
-    </div>
-  );
-
-  // Shared sidebar
-  const Sidebar = ({ preview }) => (
-    <div className="bf-grid__sidebar">
-      <div className="sidebar-card">
-        <div className="sidebar-card__title">Status</div>
-        <SelectWrap value={isActive ? 'active' : 'draft'} onChange={e => setIsActive(e.target.value === 'active')}>
-          <option value="active">Active</option>
-          <option value="draft">Draft</option>
-        </SelectWrap>
-        <button className="bf-btn bf-btn--secondary bf-btn--full sidebar-ab-btn">Run A/B test</button>
-      </div>
-      <div className="sidebar-preview">
-        <div className="sidebar-preview__hd">
-          <span className="sidebar-preview__title">Preview</span>
-          <span className="sidebar-preview__customize">Customize</span>
-        </div>
-        <div className="sidebar-preview__body">{preview}</div>
-      </div>
-    </div>
-  );
-
   // ── Fixed Bundle layout ──────────────────────────────────────────────────────
   if (bundleType === 'fixed') return (
-    <PageShell>
+    <PageShell
+      isEditing={isEditing} selTypeName={selType.name}
+      pickerOpen={pickerOpen} products={products}
+      onAddProduct={addProduct} onClosePicker={() => setPickerOpen(false)}
+      onBack={() => setStep(1)}
+      saving={saving} onSave={handleSubmit}
+      error={error} onClearError={() => setError(null)} success={success}
+    >
       <div className="bf-container bf-grid">
         <div>
           {/* Included products */}
@@ -1591,7 +1922,49 @@ export default function BundleForm() {
           {/* Product title and media */}
           <Accordion title="Product title and media">
             <div className="accordion__body-inner">
-              <p className="bf-help">Customize the product title and media shown to customers.</p>
+              <p className="bf-help bf-help--mb12">Customize the product title and media shown to customers.</p>
+
+              <div className="bf-form-row">
+                <label className="bf-label">Customer-facing title <span className="bf-label-opt">(optional)</span></label>
+                <div className="bf-input-counted">
+                  <input
+                    value={bundleDisplayTitle} maxLength={255}
+                    onChange={e => setBundleDisplayTitle(e.target.value)}
+                    placeholder={title || 'e.g. Complete Skincare Set'}
+                    className="bf-input"
+                  />
+                  <span className="bf-input-count">{bundleDisplayTitle.length}/255</span>
+                </div>
+                <p className="bf-help">Shown to customers on the storefront. Leave blank to use "{title || 'the bundle name'}".</p>
+              </div>
+
+              <div className="bf-form-row">
+                <label className="bf-label">Featured image</label>
+                <p className="bf-help bf-help--mb12">Choose which product's image represents this bundle in the widget preview.</p>
+                {products.length === 0 ? (
+                  <p className="bf-help">Add products above to choose a featured image.</p>
+                ) : (
+                  <div className="fp-hero-picker">
+                    {products.map(p => {
+                      const isSel = heroProductId ? heroProductId === p.productId : p === products[0];
+                      return (
+                        <button
+                          key={p.productId}
+                          type="button"
+                          className={`fp-hero-picker__item${isSel ? ' fp-hero-picker__item--sel' : ''}`}
+                          onClick={() => setHeroProductId(p.productId)}
+                          title={p.title}
+                        >
+                          {p.image
+                            ? <img src={p.image} alt={p.title} />
+                            : <span className="bf-thumb-emoji bf-thumb-emoji--sm">📦</span>}
+                          {isSel && <span className="fp-hero-picker__check">✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </Accordion>
 
@@ -1647,13 +2020,13 @@ export default function BundleForm() {
           {isEditing && (
             <div className="bf-delete-wrap">
               {!confirmDelete ? (
-                <button className="bf-btn--link bf-btn--link-red" onClick={() => setConfirmDelete(true)}>Delete bundle</button>
+                <Button variant="primary" tone="critical" onClick={() => setConfirmDelete(true)}>Delete bundle</Button>
               ) : (
                 <div className="del-confirm">
                   <p className="del-confirm__txt">Are you sure you want to delete this bundle? This cannot be undone.</p>
                   <div className="del-confirm__btns">
-                    <button className="bf-btn bf-btn--secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
-                    <button className="bf-btn bf-btn--danger">Delete bundle</button>
+                    <Button onClick={() => setConfirmDelete(false)} disabled={deleting}>Cancel</Button>
+                    <Button variant="primary" tone="critical" onClick={handleDelete} loading={deleting}>Delete bundle</Button>
                   </div>
                 </div>
               )}
@@ -1661,35 +2034,41 @@ export default function BundleForm() {
           )}
         </div>
 
-        <Sidebar preview={
-          <FixedBundlePreview
-            products={products}
-            currency={currency}
-            discType={fixedDiscType}
-            discValue={fixedDiscValue}
-            name={title}
-          />
-        } />
+        <Sidebar
+          isActive={isActive} onActiveChange={setIsActive}
+          bundleId={id} isEditing={isEditing} currency={currency}
+          currentTitle={bundleDisplayTitle || title}
+          currentDiscountType={fixedDiscType} currentDiscountValue={fixedDiscValue}
+          bundleType="fixed"
+          preview={
+            <FixedBundlePreview
+              products={products}
+              currency={currency}
+              discType={fixedDiscType}
+              discValue={fixedDiscValue}
+              name={bundleDisplayTitle || title}
+              heroProductId={heroProductId}
+            />
+          }
+        />
       </div>
     </PageShell>
   );
 
   // ── Volume / Mix & Match / FBT layout ────────────────────────────────────────
   return (
-    <PageShell>
+    <PageShell
+      isEditing={isEditing} selTypeName={selType.name}
+      pickerOpen={pickerOpen} products={products}
+      onAddProduct={addProduct} onClosePicker={() => setPickerOpen(false)}
+      onBack={() => setStep(1)}
+      saving={saving} onSave={handleSubmit}
+      error={error} onClearError={() => setError(null)} success={success}
+    >
       <div className="bf-container bf-grid">
 
         {/* ── Left column ── */}
         <div>
-
-          {/* Template */}
-          <div className="bf-card">
-            <div className="bf-card__body tmpl-row">
-              <span className="tmpl-row__label">Template</span>
-              <span className="tmpl-row__name">Highlight deals</span>
-              <button className="tmpl-row__change bf-btn--link bf-btn--link-blue">(Change)</button>
-            </div>
-          </div>
 
           {/* Applies to */}
           <div className="bf-card">
@@ -1919,6 +2298,29 @@ export default function BundleForm() {
                     <div className="bf-help bf-help--mt3">The bundle will automatically be drafted after the end time.</div>
                   </div>
                 </label>
+
+                {hasEndTime && (
+                  <div className="adv-dates-grid" style={{ marginTop: 10 }}>
+                    <div>
+                      <label className="bf-label--sm">End Date</label>
+                      <div className="adv-date-wrap">
+                        <span className="adv-date-wrap__icon">📅</span>
+                        <input type="date" value={endDate}
+                          onChange={e => setEndDate(e.target.value)}
+                          className="bf-input bf-input--sm adv-date-input" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="bf-label--sm">End Time</label>
+                      <div className="adv-date-wrap">
+                        <span className="adv-date-wrap__icon">⏰</span>
+                        <input type="time" value={endTime}
+                          onChange={e => setEndTime(e.target.value)}
+                          className="bf-input bf-input--sm adv-date-input" />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
             </div>
@@ -1928,15 +2330,13 @@ export default function BundleForm() {
           {isEditing && (
             <div className="bf-delete-wrap">
               {!confirmDelete ? (
-                <button className="bf-btn--link bf-btn--link-red" onClick={() => setConfirmDelete(true)}>
-                  Delete bundle
-                </button>
+                <Button variant="primary" tone="critical" onClick={() => setConfirmDelete(true)}>Delete bundle</Button>
               ) : (
                 <div className="del-confirm">
                   <p className="del-confirm__txt">Are you sure you want to delete this bundle? This cannot be undone.</p>
                   <div className="del-confirm__btns">
-                    <button className="bf-btn bf-btn--secondary" onClick={() => setConfirmDelete(false)}>Cancel</button>
-                    <button className="bf-btn bf-btn--danger">Delete bundle</button>
+                    <Button onClick={() => setConfirmDelete(false)} disabled={deleting}>Cancel</Button>
+                    <Button variant="primary" tone="critical" onClick={handleDelete} loading={deleting}>Delete bundle</Button>
                   </div>
                 </div>
               )}
@@ -1944,21 +2344,33 @@ export default function BundleForm() {
           )}
         </div>
 
-        <Sidebar preview={
-          discountTiers.length > 0 ? (
-            <BundlePreview
-              tiers={discountTiers}
-              currency={currency}
-              products={products}
-              name={bundleDisplayTitle || title}
-            />
-          ) : (
-            <div className="sidebar-preview__empty">
-              <div className="sidebar-preview__empty-icon"><IconBox /></div>
-              <p className="sidebar-preview__empty-txt">Add products to see the bundle preview</p>
-            </div>
-          )
-        } />
+        <Sidebar
+          isActive={isActive} onActiveChange={setIsActive}
+          bundleId={id} isEditing={isEditing} currency={currency}
+          currentTitle={bundleDisplayTitle || title}
+          currentDiscountType={discountTiers[0]?.discountType} currentDiscountValue={discountTiers[0]?.discountValue}
+          bundleType={bundleType}
+          preview={
+            discountTiers.length > 0 ? (
+              <BundlePreview
+                tiers={discountTiers}
+                currency={currency}
+                products={products}
+                name={bundleDisplayTitle || title}
+                discountLabel={discountLabelText}
+                showPricePerItem={showPricePerItem}
+                hideCompareAtPrice={hideCompareAt}
+                variantsAllowed={variantsAllowed}
+                variantSelector={variantSelector}
+              />
+            ) : (
+              <div className="sidebar-preview__empty">
+                <div className="sidebar-preview__empty-icon"><IconBox /></div>
+                <p className="sidebar-preview__empty-txt">Add products to see the bundle preview</p>
+              </div>
+            )
+          }
+        />
       </div>
     </PageShell>
   );

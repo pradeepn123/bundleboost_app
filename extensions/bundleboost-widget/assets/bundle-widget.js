@@ -42,6 +42,34 @@
     } catch (_) {}
   }
 
+  // ── A/B testing ──────────────────────────────────────────────────────────────
+  // Sticky per-visitor bucket, persisted in localStorage so it's stable across page loads.
+  function assignAbVariant(bundle) {
+    if (!bundle.abTest) return null;
+    const key = `bb_ab_${bundle.abTest.id}`;
+    try {
+      const stored = localStorage.getItem(key);
+      if (stored === 'A' || stored === 'B') return stored;
+    } catch (_) {}
+    const variant = Math.random() * 100 < bundle.abTest.trafficSplitB ? 'B' : 'A';
+    try { localStorage.setItem(key, variant); } catch (_) {}
+    return variant;
+  }
+
+  // Returns a copy of the bundle with variant B's overrides applied (title/discount).
+  function applyAbVariant(bundle, variant) {
+    if (variant !== 'B' || !bundle.abTest) return bundle;
+    const v = bundle.abTest.variant || {};
+    const merged = { ...bundle };
+    if (v.displayTitle) { merged.name = v.displayTitle; merged.title = v.displayTitle; }
+    if (v.discountValue !== undefined && merged.discountTiers?.length) {
+      merged.discountTiers = merged.discountTiers.map((t, i) => i === 0
+        ? { ...t, discountType: v.discountType || t.discountType, discountValue: v.discountValue }
+        : t);
+    }
+    return merged;
+  }
+
   async function fetchProduct() {
     const match = window.location.pathname.match(/\/products\/([^/?#]+)/);
     if (!match) return null;
@@ -62,16 +90,52 @@
     } catch (_) { return []; }
   }
 
+  // Applies the merchant's Customization settings to this widget instance.
+  function applyCustomization(root, c) {
+    if (!c) return;
+    const BW_MAP = [0, 1, 2, 3, 4];
+    const bw = BW_MAP[Math.round(c.borderWidth ?? 1)] ?? 1;
+
+    root.style.setProperty('--bb-bg', c.bgType === 'colored' ? (c.bgColor || '#fff') : '#fff');
+    root.style.setProperty('--bb-border-color', c.borderColor || '#e2e8f0');
+    root.style.setProperty('--bb-border-width', `${bw}px`);
+    root.style.setProperty('--bb-radius', `${c.borderRadius ?? 16}px`);
+    root.style.setProperty('--bb-text-color', c.textColor || '#0f172a');
+    if (c.fontFamily) root.style.setProperty('--bb-font', c.fontFamily);
+    root.style.setProperty('--bb-font-size', `${c.fontSize || 15}px`);
+    root.style.setProperty('--bb-btn-bg', c.buttonBgColor || 'linear-gradient(135deg, #10b981, #059669)');
+    root.style.setProperty('--bb-btn-color', c.buttonTextColor || '#fff');
+    root.style.setProperty('--bb-variant-bg', c.variantBgColor || '#fff');
+    root.style.setProperty('--bb-variant-border', c.variantBorderColor || '#e2e8f0');
+    if (c.badgeEnabled) {
+      root.style.setProperty('--bb-badge-bg', c.badgeBgColor || '#10b981');
+      root.style.setProperty('--bb-badge-color', c.badgeTextColor || '#fff');
+    }
+
+    if (c.customCss) {
+      const style = document.createElement('style');
+      style.textContent = c.customCss;
+      document.head.appendChild(style);
+    }
+    if (c.customJs) {
+      try {
+        const script = document.createElement('script');
+        script.textContent = c.customJs;
+        document.body.appendChild(script);
+      } catch (_) {}
+    }
+  }
+
   // ── Styles ─────────────────────────────────────────────────────────────────
   const css = document.createElement('style');
   css.textContent = `
     #bb-root {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-family: var(--bb-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
       margin: 24px 0;
-      border-radius: 16px;
+      border-radius: var(--bb-radius, 16px);
       overflow: hidden;
-      border: 1.5px solid #e2e8f0;
-      background: #fff;
+      border: var(--bb-border-width, 1.5px) solid var(--bb-border-color, #e2e8f0);
+      background: var(--bb-bg, #fff);
       box-shadow: 0 4px 20px rgba(0,0,0,0.08);
     }
 
@@ -85,12 +149,17 @@
       gap: 10px;
     }
     .bb-hd-icon { font-size: 22px; line-height: 1; }
-    .bb-hd-title { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; }
+    .bb-hd-title { font-size: var(--bb-font-size, 15px); font-weight: 700; letter-spacing: 0.2px; }
     .bb-hd-sub { font-size: 12px; color: rgba(255,255,255,0.6); margin-top: 2px; }
+    .bb-hd-label {
+      background: rgba(255,255,255,0.15); color: #fff;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.3px;
+      padding: 1px 6px; border-radius: 4px;
+    }
     .bb-hd-badge {
       margin-left: auto;
-      background: #10b981;
-      color: #fff;
+      background: var(--bb-badge-bg, #10b981);
+      color: var(--bb-badge-color, #fff);
       font-size: 12px;
       font-weight: 800;
       padding: 5px 12px;
@@ -129,11 +198,26 @@
     }
     .bb-item-info { flex: 1; min-width: 0; }
     .bb-item-title {
-      font-size: 13px; font-weight: 600; color: #0f172a;
+      font-size: 13px; font-weight: 600; color: var(--bb-text-color, #0f172a);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       margin-bottom: 3px;
     }
     .bb-item-price { font-size: 13px; color: #64748b; }
+    .bb-variant-select {
+      margin-top: 6px; max-width: 180px; padding: 5px 8px;
+      border: 1px solid var(--bb-variant-border, #e2e8f0); border-radius: 6px;
+      font-size: 12px; color: var(--bb-text-color, #0f172a); background: var(--bb-variant-bg, #fff);
+    }
+    .bb-swatches { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .bb-swatch {
+      width: 26px; height: 26px; border-radius: 50%; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 9px; font-weight: 700; color: #475569;
+      background: var(--bb-variant-bg, #f1f5f9); border: 2px solid transparent;
+      box-shadow: 0 0 0 1px var(--bb-variant-border, #e2e8f0);
+    }
+    .bb-swatch--sel { box-shadow: 0 0 0 2px #10b981; }
+    .bb-swatch--oos { opacity: 0.4; cursor: not-allowed; text-decoration: line-through; }
     .bb-item-qty {
       background: #e2e8f0; color: #475569;
       font-size: 12px; font-weight: 700;
@@ -164,12 +248,12 @@
     }
     .bb-prod-info { flex: 1; min-width: 0; }
     .bb-prod-title {
-      font-size: 14px; font-weight: 700; color: #0f172a;
+      font-size: 14px; font-weight: 700; color: var(--bb-text-color, #0f172a);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px;
     }
     .bb-prod-variant { font-size: 12px; color: #64748b; margin-bottom: 6px; }
     .bb-prod-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .bb-prod-price { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .bb-prod-price { font-size: 14px; font-weight: 700; color: var(--bb-text-color, #0f172a); }
     .bb-prod-each { font-size: 12px; color: #94a3b8; }
     .bb-qty-pill {
       background: #dbeafe; color: #1d4ed8;
@@ -211,13 +295,13 @@
     .bb-tier.bb-sel .bb-radio::after {
       content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff; display: block;
     }
-    .bb-tier-qty { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .bb-tier-qty { font-size: 14px; font-weight: 700; color: var(--bb-text-color, #0f172a); }
     .bb-tier-save { font-size: 12px; color: #64748b; margin-top: 1px; }
     .bb-tier-r { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .bb-pill { font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 20px; letter-spacing: 0.3px; }
     .bb-pill-green { background: #10b981; color: #fff; }
     .bb-pill-orange { background: #f97316; color: #fff; }
-    .bb-tier-total { font-size: 15px; font-weight: 800; color: #0f172a; min-width: 60px; text-align: right; }
+    .bb-tier-total { font-size: 15px; font-weight: 800; color: var(--bb-text-color, #0f172a); min-width: 60px; text-align: right; }
 
     /* ── Shared footer ── */
     .bb-ft {
@@ -232,7 +316,7 @@
     .bb-total-label { font-size: 12px; color: #64748b; margin-bottom: 4px; }
     .bb-total-prices { display: flex; align-items: baseline; gap: 8px; }
     .bb-orig-price { font-size: 14px; color: #94a3b8; text-decoration: line-through; }
-    .bb-total-amount { font-size: 20px; font-weight: 800; color: #0f172a; }
+    .bb-total-amount { font-size: 20px; font-weight: 800; color: var(--bb-text-color, #0f172a); }
     .bb-savings-pill {
       background: #dcfce7; color: #15803d;
       font-size: 13px; font-weight: 700;
@@ -240,15 +324,15 @@
     }
     .bb-btn {
       width: 100%; padding: 15px;
-      background: linear-gradient(135deg, #10b981, #059669);
-      color: #fff; border: none; border-radius: 10px;
+      background: var(--bb-btn-bg, linear-gradient(135deg, #10b981, #059669));
+      color: var(--bb-btn-color, #fff); border: none; border-radius: 10px;
       font-size: 15px; font-weight: 800;
       cursor: pointer; letter-spacing: 0.3px;
       transition: all 0.2s;
       box-shadow: 0 3px 10px rgba(16,185,129,0.3);
     }
     .bb-btn:hover {
-      background: linear-gradient(135deg, #059669, #047857);
+      filter: brightness(0.92);
       box-shadow: 0 5px 16px rgba(16,185,129,0.4);
       transform: translateY(-1px);
     }
@@ -293,107 +377,166 @@
 
   // ── MULTI-PRODUCT BUNDLE (Frequently Bought Together) ─────────────────────
   function renderMultiProductBundle(root, bundle) {
-    const products = bundle.products;
+    // Feature the merchant-chosen product first, if one was picked.
+    const products = bundle.heroProductId
+      ? [...bundle.products].sort((a, b) =>
+          (b.productId === bundle.heroProductId) - (a.productId === bundle.heroProductId))
+      : bundle.products;
     const tier = bundle.discountTiers[0];
+    const showPerItem   = !!bundle.showPricePerItem;
+    const hideCompareAt = !!bundle.hideCompareAtPrice;
+    const canPickVariant = !!bundle.variantsAllowed;
 
-    const gross = products.reduce((sum, p) => sum + parseFloat(p.price || 0) * (p.quantity || 1), 0);
-    const disc  = tier.discountType === 'percentage'
-      ? gross * tier.discountValue / 100
-      : Math.min(tier.discountValue, gross);
-    const net   = gross - disc;
+    // Selected variant index per product (defaults to the merchant-configured variant)
+    const sel = products.map((p) => {
+      if (!p.variants?.length) return -1;
+      const idx = p.variants.findIndex((v) => v.id === p.variantId);
+      return idx >= 0 ? idx : 0;
+    });
+
+    const activeVariant = (i) => (products[i].variants && sel[i] >= 0) ? products[i].variants[sel[i]] : null;
+    const activePrice   = (i) => { const v = activeVariant(i); return v ? v.price : parseFloat(products[i].price || 0); };
+
+    function calcTotals() {
+      const gross = products.reduce((sum, p, i) => sum + activePrice(i) * (p.quantity || 1), 0);
+      const disc  = tier.discountType === 'percentage'
+        ? gross * tier.discountValue / 100
+        : Math.min(tier.discountValue, gross);
+      return { gross, disc, net: gross - disc };
+    }
     const discLabel = tier.discountType === 'percentage'
       ? `${tier.discountValue}% OFF`
       : `${money(tier.discountValue)} OFF`;
 
-    const itemsHTML = products.map((p, i) => {
-      const img = p.image
-        ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
-        : `<div class="bb-item-placeholder">📦</div>`;
-      return `
-        ${i > 0 ? '<div class="bb-plus-sep">+</div>' : ''}
-        <div class="bb-item">
-          ${img}
-          <div class="bb-item-info">
-            <div class="bb-item-title">${p.title}</div>
-            <div class="bb-item-price">${money(p.price)}</div>
-          </div>
-          <span class="bb-item-qty">×${p.quantity || 1}</span>
-        </div>`;
-    }).join('');
-
-    root.innerHTML = `
-      <div class="bb-hd">
-        <span class="bb-hd-icon">🎁</span>
-        <div>
-          <div class="bb-hd-title">${bundle.name}</div>
-          <div class="bb-hd-sub">Bundle &amp; Save</div>
-        </div>
-        <span class="bb-hd-badge">${discLabel}</span>
-      </div>
-      <div class="bb-items">${itemsHTML}</div>
-      <div class="bb-ft">
-        <div class="bb-summary">
-          <div>
-            <div class="bb-total-label">Bundle total</div>
-            <div class="bb-total-prices">
-              <span class="bb-orig-price">${money(gross)}</span>
-              <span class="bb-total-amount">${money(net)}</span>
-            </div>
-          </div>
-          <div class="bb-savings-pill">Save ${money(disc)}</div>
-        </div>
-        <button class="bb-btn" id="bb-btn">Add Bundle to Cart — ${money(net)}</button>
-        <div class="bb-trust">
-          <span class="bb-trust-item">🔒 Secure checkout</span>
-          <span class="bb-trust-item">🚚 Fast shipping</span>
-          <span class="bb-trust-item">↩️ Easy returns</span>
-        </div>
-      </div>`;
-
-    root.querySelector('#bb-btn').addEventListener('click', async () => {
-      const btn = root.querySelector('#bb-btn');
-      btn.textContent = 'Adding…';
-      btn.disabled = true;
-      try {
-        const items = products
-          .map((p) => ({ id: parseInt(p.variantId || p.productId, 10), quantity: p.quantity || 1,
-            properties: { '_bundle': bundle.name, '_discount': discLabel } }))
-          .filter((item) => item.id && !isNaN(item.id));
-
-        if (!items.length) throw new Error('No valid variant IDs');
-
-        const r = await fetch('/cart/add.js', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items }),
-        });
-
-        if (r.ok) {
-          const activeCode = (bundle.priceRules || [])[0]?.discountCode || bundle.discountCode;
-          if (activeCode) fetch(`/discount/${encodeURIComponent(activeCode)}`).catch(() => {});
-
-          openCartDrawer();
-          btn.textContent = '✓ Bundle Added to Cart!';
-          btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
-          track('add_to_cart', { bundleId: bundle._id, quantity: items.length, discountSaved: parseFloat(disc.toFixed(2)) });
-          setTimeout(() => {
-            btn.textContent = `Add Bundle to Cart — ${money(net)}`;
-            btn.style.background = '';
-            btn.disabled = false;
-          }, 2500);
-        } else {
-          const err = await r.json().catch(() => ({}));
-          console.error('[BundleBoost] cart/add.js failed:', err);
-          throw new Error('Cart error');
-        }
-      } catch (e) {
-        console.error('[BundleBoost]', e);
-        btn.textContent = 'Add Bundle to Cart';
-        btn.disabled = false;
+    function variantPickerHTML(p, i) {
+      if (!canPickVariant || !p.variants || p.variants.length < 2) return '';
+      if (bundle.variantSelector === 'swatches') {
+        return `<div class="bb-swatches" data-i="${i}">${p.variants.map((v, vi) => `
+          <span class="bb-swatch${vi === sel[i] ? ' bb-swatch--sel' : ''}${!v.available ? ' bb-swatch--oos' : ''}" data-vi="${vi}" title="${v.title}">${v.title.slice(0, 2).toUpperCase()}</span>
+        `).join('')}</div>`;
       }
-    });
+      return `
+        <select class="bb-variant-select" data-i="${i}">
+          ${p.variants.map((v, vi) => `<option value="${vi}" ${vi === sel[i] ? 'selected' : ''} ${!v.available ? 'disabled' : ''}>${v.title}${!v.available ? ' (Sold out)' : ''}</option>`).join('')}
+        </select>`;
+    }
 
-    track('widget_view', { bundleId: bundle._id });
+    function itemsHTML() {
+      return products.map((p, i) => {
+        const img = p.image
+          ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
+          : `<div class="bb-item-placeholder">📦</div>`;
+        return `
+          ${i > 0 ? '<div class="bb-plus-sep">+</div>' : ''}
+          <div class="bb-item">
+            ${img}
+            <div class="bb-item-info">
+              <div class="bb-item-title">${p.title}</div>
+              ${showPerItem ? `<div class="bb-item-price">${money(activePrice(i))}</div>` : ''}
+              ${variantPickerHTML(p, i)}
+            </div>
+            <span class="bb-item-qty">×${p.quantity || 1}</span>
+          </div>`;
+      }).join('');
+    }
+
+    function render() {
+      const { gross, disc, net } = calcTotals();
+      root.innerHTML = `
+        <div class="bb-hd">
+          <span class="bb-hd-icon">🎁</span>
+          <div>
+            <div class="bb-hd-title">${bundle.name}</div>
+            <div class="bb-hd-sub">Bundle &amp; Save${bundle.discountLabel ? ` · <span class="bb-hd-label">${bundle.discountLabel}</span>` : ''}</div>
+          </div>
+          <span class="bb-hd-badge">${discLabel}</span>
+        </div>
+        <div class="bb-items">${itemsHTML()}</div>
+        <div class="bb-ft">
+          <div class="bb-summary">
+            <div>
+              <div class="bb-total-label">Bundle total</div>
+              <div class="bb-total-prices">
+                ${!hideCompareAt ? `<span class="bb-orig-price">${money(gross)}</span>` : ''}
+                <span class="bb-total-amount">${money(net)}</span>
+              </div>
+            </div>
+            <div class="bb-savings-pill">Save ${money(disc)}</div>
+          </div>
+          <button class="bb-btn" id="bb-btn">Add Bundle to Cart — ${money(net)}</button>
+          <div class="bb-trust">
+            <span class="bb-trust-item">🔒 Secure checkout</span>
+            <span class="bb-trust-item">🚚 Fast shipping</span>
+            <span class="bb-trust-item">↩️ Easy returns</span>
+          </div>
+        </div>`;
+
+      root.querySelectorAll('.bb-variant-select').forEach((el) => {
+        el.addEventListener('change', () => {
+          sel[parseInt(el.dataset.i, 10)] = parseInt(el.value, 10);
+          render();
+        });
+      });
+      root.querySelectorAll('.bb-swatch').forEach((el) => {
+        el.addEventListener('click', () => {
+          const i = parseInt(el.parentElement.dataset.i, 10);
+          if (el.classList.contains('bb-swatch--oos')) return;
+          sel[i] = parseInt(el.dataset.vi, 10);
+          render();
+        });
+      });
+
+      root.querySelector('#bb-btn').addEventListener('click', async () => {
+        const btn = root.querySelector('#bb-btn');
+        btn.textContent = 'Adding…';
+        btn.disabled = true;
+        try {
+          const items = products
+            .map((p, i) => {
+              const v = activeVariant(i);
+              return { id: parseInt(v ? v.id : (p.variantId || p.productId), 10), quantity: p.quantity || 1,
+                properties: { '_bundle': bundle.name, '_bundle_id': String(bundle._id), '_discount': discLabel, '_ab_variant': bundle._abVariant } };
+            })
+            .filter((item) => item.id && !isNaN(item.id));
+
+          if (!items.length) throw new Error('No valid variant IDs');
+
+          const r = await fetch('/cart/add.js', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items }),
+          });
+
+          if (r.ok) {
+            const activeCode = (bundle.priceRules || [])[0]?.discountCode || bundle.discountCode;
+            if (activeCode) fetch(`/discount/${encodeURIComponent(activeCode)}`).catch(() => {});
+
+            openCartDrawer();
+            btn.textContent = '✓ Bundle Added to Cart!';
+            btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
+            const { disc: savedDisc } = calcTotals();
+            track('add_to_cart', { bundleId: bundle._id, quantity: items.length, discountSaved: parseFloat(savedDisc.toFixed(2)), variant: bundle._abVariant });
+            setTimeout(() => {
+              const { net: curNet } = calcTotals();
+              btn.textContent = `Add Bundle to Cart — ${money(curNet)}`;
+              btn.style.background = '';
+              btn.disabled = false;
+            }, 2500);
+          } else {
+            const err = await r.json().catch(() => ({}));
+            console.error('[BundleBoost] cart/add.js failed:', err);
+            throw new Error('Cart error');
+          }
+        } catch (e) {
+          console.error('[BundleBoost]', e);
+          btn.textContent = 'Add Bundle to Cart';
+          btn.disabled = false;
+        }
+      });
+    }
+
+    render();
+    track('widget_view', { bundleId: bundle._id, variant: bundle._abVariant });
   }
 
   // ── VOLUME DISCOUNT (single product, multiple quantity tiers) ──────────────
@@ -491,7 +634,7 @@
           <span class="bb-hd-icon">🎁</span>
           <div>
             <div class="bb-hd-title">Bundle & Save</div>
-            <div class="bb-hd-sub">${bundle.name}</div>
+            <div class="bb-hd-sub">${bundle.name}${bundle.discountLabel ? ` · <span class="bb-hd-label">${bundle.discountLabel}</span>` : ''}</div>
           </div>
         </div>
         ${productHTML()}
@@ -503,7 +646,7 @@
         el.addEventListener('click', () => {
           sel = parseInt(el.dataset.i);
           render();
-          track('tier_select', { bundleId: bundle._id, quantity: tiers[sel].quantity });
+          track('tier_select', { bundleId: bundle._id, quantity: tiers[sel].quantity, variant: bundle._abVariant });
         });
       });
 
@@ -526,8 +669,10 @@
               id: vId, quantity: tier.quantity,
               properties: {
                 '_bundle': bundle.name,
+                '_bundle_id': String(bundle._id),
                 '_discount': tier.discountType === 'percentage'
                   ? `${tier.discountValue}% off` : money(tier.discountValue) + ' off',
+                '_ab_variant': bundle._abVariant,
               },
             }),
           });
@@ -538,7 +683,7 @@
             btn.textContent = '✓ Added to Cart!';
             btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
             const { disc } = calc(tier);
-            track('add_to_cart', { bundleId: bundle._id, quantity: tier.quantity, discountSaved: parseFloat(disc.toFixed(2)) });
+            track('add_to_cart', { bundleId: bundle._id, quantity: tier.quantity, discountSaved: parseFloat(disc.toFixed(2)), variant: bundle._abVariant });
             setTimeout(() => {
               btn.textContent = `Add ${tier.quantity} to Cart`;
               btn.style.background = '';
@@ -556,7 +701,7 @@
     }
 
     render();
-    track('widget_view', { bundleId: bundle._id });
+    track('widget_view', { bundleId: bundle._id, variant: bundle._abVariant });
   }
 
   // ── BOGO (Buy X Get Y) ───────────────────────────────────────────────────────
@@ -668,7 +813,7 @@
           const chosen = chooseMode ? [rewards[sel]] : rewards;
           const items = chosen
             .map((p) => ({ id: parseInt(p.variantId || p.productId, 10), quantity: p.quantity || 1,
-              properties: { '_bundle': bundle.name, '_bogo_gift': discLabel } }))
+              properties: { '_bundle': bundle.name, '_bundle_id': String(bundle._id), '_bogo_gift': discLabel, '_ab_variant': bundle._abVariant } }))
             .filter((item) => item.id && !isNaN(item.id));
 
           if (!items.length) throw new Error('No valid variant IDs');
@@ -687,7 +832,7 @@
             btn.textContent = '✓ Added to Cart!';
             btn.style.background = 'linear-gradient(135deg, #059669, #047857)';
             const saved = chosen.reduce((sum, p) => sum + (rewardPrice(p).gross - rewardPrice(p).net), 0);
-            track('add_to_cart', { bundleId: bundle._id, quantity: items.length, discountSaved: parseFloat(saved.toFixed(2)) });
+            track('add_to_cart', { bundleId: bundle._id, quantity: items.length, discountSaved: parseFloat(saved.toFixed(2)), variant: bundle._abVariant });
             setTimeout(() => {
               btn.textContent = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
               btn.style.background = '';
@@ -705,7 +850,7 @@
     }
 
     render();
-    track('widget_view', { bundleId: bundle._id });
+    track('widget_view', { bundleId: bundle._id, variant: bundle._abVariant });
   }
 
   // ── Main init ──────────────────────────────────────────────────────────────
@@ -713,7 +858,10 @@
     const [bundles, shopifyProduct] = await Promise.all([fetchBundles(), fetchProduct()]);
     if (!bundles.length) return;
 
-    const bundle = bundles[0];
+    const rawBundle = bundles[0];
+    const abVariant = assignAbVariant(rawBundle);
+    const bundle = applyAbVariant(rawBundle, abVariant);
+    bundle._abVariant = abVariant;
     const isBogo = bundle.bundleType === 'bogo';
     const tiers  = bundle.discountTiers || [];
     if (!isBogo && !tiers.length) return;
@@ -731,6 +879,7 @@
 
     const root = document.createElement('div');
     root.id = 'bb-root';
+    applyCustomization(root, bundle.customization);
 
     try {
       if (isBogo) {

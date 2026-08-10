@@ -41,6 +41,19 @@ const bundleSchema = new mongoose.Schema(
     shopifyDiscountId: { type: String },
     discountCode: { type: String, trim: true, default: '' },
 
+    // Customer-facing title/media (fixed & volume/mix bundles)
+    displayTitle:   { type: String, trim: true, default: '' },
+    heroProductId:  { type: String, default: '' },
+
+    // Advanced settings
+    variantsAllowed:    { type: Boolean, default: false },
+    variantSelector:    { type: String, enum: ['dropdown', 'swatches'], default: 'dropdown' },
+    discountLabel:       { type: String, trim: true, default: 'BUNDLE' },
+    showPricePerItem:    { type: Boolean, default: false },
+    hideCompareAtPrice:  { type: Boolean, default: false },
+    startAt: { type: Date },
+    endAt:   { type: Date },
+
     // BOGO-specific
     bogoTemplate:      { type: String, enum: ['addons', 'gift'], default: 'addons' },
     triggerType:       { type: String, enum: ['all', 'group', 'specific'], default: 'specific' },

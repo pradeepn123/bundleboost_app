@@ -26,6 +26,8 @@ router.post("/", async (req, res) => {
   const {
     title, name, bundleType, description, products, discountTiers, isActive, cartPresentation, discountCode,
     bogoTemplate, triggerType, triggerProducts, rewardProducts, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
+    variantsAllowed, variantSelector, discountLabel, showPricePerItem, hideCompareAtPrice, startAt, endAt,
+    displayTitle, heroProductId,
   } = req.body;
   const bundleName = name || title;
   const isBogo = bundleType === 'bogo';
@@ -73,10 +75,17 @@ router.post("/", async (req, res) => {
       discountCode: discountCode || '',
       isActive: isActive !== false,
       cartPresentation: cartPresentation || 'separate',
-      ...(isBogo && {
-        bogoTemplate, triggerType, triggerProducts, rewardProducts,
-        bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
-      }),
+      ...(isBogo
+        ? {
+            bogoTemplate, triggerType, triggerProducts, rewardProducts,
+            bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
+          }
+        : {
+            displayTitle, heroProductId,
+            variantsAllowed, variantSelector,
+            discountLabel, showPricePerItem, hideCompareAtPrice,
+            startAt: startAt || null, endAt: endAt || null,
+          }),
     });
 
     // Auto-create Shopify price rules + discount codes (non-blocking)

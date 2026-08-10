@@ -7,11 +7,11 @@ const router = express.Router();
 
 // Public — track events from storefront widget
 router.post('/track', async (req, res) => {
-  const { shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved } = req.body;
+  const { shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved, variant } = req.body;
   if (!shop || !event) return res.status(400).json({ success: false });
 
   try {
-    await Analytics.create({ shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved });
+    await Analytics.create({ shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved, variant });
 
     if (event === 'purchase' && bundleId) {
       await Bundle.findByIdAndUpdate(bundleId, {

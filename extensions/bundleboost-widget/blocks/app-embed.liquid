@@ -1,4 +1,3 @@
-{% if block.settings.enabled %}
 <script>
   window.BUNDLEBOOST_API = {{ block.settings.api_url | json }};
 </script>
@@ -9,7 +8,6 @@
   data-bundleboost="true"
   defer
 ></script>
-{% endif %}
 
 {% schema %}
 {
@@ -21,13 +19,7 @@
       "id": "api_url",
       "label": "BundleBoost Server URL",
       "default": "https://bundleboost-app.onrender.com",
-      "info": "Your BundleBoost server URL. Update this when your ngrok URL changes."
-    },
-    {
-      "type": "checkbox",
-      "id": "enabled",
-      "label": "Enable bundle widget",
-      "default": true
+      "info": "Your BundleBoost server URL. Update this when your dev tunnel URL changes."
     }
   ]
 }

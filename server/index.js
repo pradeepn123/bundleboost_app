@@ -7,6 +7,7 @@ const path = require("path");
 
 const authRoutes = require("./routes/auth");
 const bundleRoutes = require("./routes/bundles");
+const abTestRoutes = require("./routes/abtests");
 const webhookRoutes = require("./routes/webhooks");
 const widgetRoutes = require("./routes/widget");
 const analyticsRoutes = require("./routes/analytics");
@@ -59,6 +60,7 @@ app.use((req, res, next) => {
 app.use("/auth", authRoutes);
 app.use('/auth/billing', billingRoutes);
 app.use("/api/bundles", bundleRoutes);
+app.use("/api/bundles", abTestRoutes);
 app.use("/api/shop", shopRoutes);
 
 app.get("/health", (_, res) => res.json({ status: "ok" }));

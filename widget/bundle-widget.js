@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const BUNDLEBOOST_API = window.BUNDLEBOOST_API || 'https://fool-speculate-pumice.ngrok-free.dev';
+  const BUNDLEBOOST_API = window.BUNDLEBOOST_API || 'https://bundleboost-app.onrender.com';
 
   const scriptTag = document.currentScript ||
     document.querySelector('script[data-bundleboost]');

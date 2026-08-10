@@ -10,28 +10,31 @@ router.get('/settings', verifySession, async (req, res) => {
   res.json({ currency: shop?.currency || 'USD' });
 });
 
-const DEFAULT_CUSTOMIZATION = {
-  bgType: 'transparent', bgColor: '#FFFFFF',
-  borderColor: '#CBCBCB', borderWidth: 1, borderRadius: 8,
-  buttonBgColor: '#262626', buttonTextColor: '#FFFFFF',
-  textColor: '#191919', fontFamily: '', fontSize: 14,
-  variantBgColor: '#fafafa', variantBorderColor: '#EBEBEB',
-  badgeEnabled: false, badgeBgColor: '#008060', badgeTextColor: '#FFFFFF',
-  customCss: '', customJs: '',
-};
+const { BUNDLE_TYPES, resolveFullMap } = require('../utils/customization');
 
+// GET /api/shop/customization — full per-bundle-type settings map
 router.get('/customization', verifySession, async (req, res) => {
   const shop = await Shop.findOne({ shopDomain: req.shopDomain });
-  res.json({ customization: shop?.customization || DEFAULT_CUSTOMIZATION });
+  res.json({ customization: resolveFullMap(shop?.customization) });
 });
 
+// PUT /api/shop/customization — body: { type: 'fixed'|'volume'|'bogo'|'mix_match', ...settingsFields }
+// Only updates the given type's slice; other types are left untouched.
 router.put('/customization', verifySession, async (req, res) => {
-  const updates = { ...DEFAULT_CUSTOMIZATION, ...req.body };
+  const { type, ...fields } = req.body;
+  if (!BUNDLE_TYPES.includes(type)) {
+    return res.status(400).json({ error: `type must be one of ${BUNDLE_TYPES.join(', ')}` });
+  }
+
+  const shop = await Shop.findOne({ shopDomain: req.shopDomain });
+  const map = resolveFullMap(shop?.customization);
+  map[type] = { ...map[type], ...fields };
+
   await Shop.findOneAndUpdate(
     { shopDomain: req.shopDomain },
-    { $set: { customization: updates } }
+    { $set: { customization: map } }
   );
-  res.json({ ok: true, customization: updates });
+  res.json({ ok: true, customization: map });
 });
 
 // GET /api/shop/debug?shop= — diagnostic: shows stored scope + tests products access

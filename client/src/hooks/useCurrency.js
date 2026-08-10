@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import axios from 'axios';
+import API from '../api/shopifyClient';
 
 const SYMBOLS = {
   USD: '$',  EUR: '€',  GBP: '£',  INR: '₹',  CAD: 'CA$',
@@ -7,15 +7,6 @@ const SYMBOLS = {
   BRL: 'R$', KRW: '₩',  SGD: 'S$', HKD: 'HK$', NZD: 'NZ$',
   NOK: 'kr', SEK: 'kr', DKK: 'kr', ZAR: 'R',   AED: 'AED',
 };
-
-function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
-const shop = new URLSearchParams(window.location.search).get('shop') || storageGet('bb_shop');
-
-const API = axios.create({ baseURL: '/', withCredentials: true });
-API.interceptors.request.use((config) => {
-  if (shop) config.params = { ...config.params, shop };
-  return config;
-});
 
 // Cache so we only fetch once per page load
 let _cached = null;

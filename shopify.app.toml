@@ -1,10 +1,15 @@
 name = "BundleBoost"
-client_id = "9f90c33866db6488f8fb494f35838e36"
+client_id = "57fbd23c3506b88ad2fa03de4ac7875c"
 application_url = "https://bundleboost-app.onrender.com"
 embedded = true
 
 [access_scopes]
-scopes = "read_products,write_products,read_script_tags,write_script_tags,read_themes,write_themes"
+# Kept to exactly what the app's Admin API calls actually need — see server code for each:
+#   read_products                    — product search picker, variant fetching for the storefront widget
+#   read_script_tags/write_script_tags — legacy manual widget install path (server/controllers/scriptTag.js)
+#   read_price_rules/write_price_rules — discount code creation/sync (server/services/shopifyDiscount.js)
+#   read_orders                      — orders/paid webhook, purchase-attribution tracking
+scopes = "read_products,read_script_tags,write_script_tags,read_price_rules,write_price_rules,read_orders"
 
 [auth]
 redirect_urls = [
@@ -13,6 +18,14 @@ redirect_urls = [
 
 [webhooks]
 api_version = "2025-01"
+
+  [[webhooks.subscriptions]]
+  topics = ["orders/paid"]
+  uri = "/webhooks/orders/paid"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "/webhooks/app/uninstalled"
 
 [pos]
 embedded = false

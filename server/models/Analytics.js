@@ -12,6 +12,7 @@ const analyticsSchema = new mongoose.Schema({
   quantity: { type: Number, default: 1 },
   revenue: { type: Number, default: 0 },
   discountSaved: { type: Number, default: 0 },
+  variant: { type: String, enum: ['A', 'B'] },
   date: { type: Date, default: Date.now },
 });
 

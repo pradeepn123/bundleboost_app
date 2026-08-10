@@ -1,11 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import axios from 'axios';
+import API from '../api/shopifyClient';
 import './Customization.css';
-
-// ── API ───────────────────────────────────────────────────────────────────────
-const shop = (() => { try { return localStorage.getItem('bb_shop') || new URLSearchParams(window.location.search).get('shop') || ''; } catch { return ''; } })();
-const API  = axios.create({ baseURL: '/', withCredentials: true });
-API.interceptors.request.use(c => { if (shop) c.params = { ...c.params, shop }; return c; });
 
 const DEFAULT = {
   bgType: 'transparent', bgColor: '#FFFFFF',
@@ -20,10 +15,10 @@ const DEFAULT = {
 const BW_MAP = [0, 1, 2, 3, 4];
 
 const BUNDLE_TYPES = [
-  { value: 'fixed',    label: 'Fixed bundle' },
-  { value: 'volume',   label: 'Volume discounts' },
-  { value: 'bogo',     label: 'Buy X Get Y' },
-  { value: 'mix',      label: 'Mix & Match' },
+  { value: 'fixed',     label: 'Fixed bundle' },
+  { value: 'volume',    label: 'Volume discounts' },
+  { value: 'bogo',      label: 'Buy X Get Y' },
+  { value: 'mix_match', label: 'Mix & Match' },
 ];
 
 const DISPLAY_OPTS  = [{ value: 'product', label: 'Product page' }];
@@ -294,33 +289,43 @@ function MixWidget({ s }) {
 function PreviewWidget({ type, s }) {
   if (type === 'volume') return <VolumeWidget s={s} />;
   if (type === 'bogo')   return <BogoWidget   s={s} />;
-  if (type === 'mix')    return <MixWidget    s={s} />;
+  if (type === 'mix_match') return <MixWidget s={s} />;
   return <FixedWidget s={s} />;
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
+const initialType = (() => {
+  const fromUrl = new URLSearchParams(window.location.search).get('type');
+  return BUNDLE_TYPES.some(t => t.value === fromUrl) ? fromUrl : 'fixed';
+})();
+
 export default function Customization() {
-  const [settings,    setSettings]    = useState(DEFAULT);
+  const [allSettings, setAllSettings] = useState({});
   const [loading,     setLoading]     = useState(true);
   const [saving,      setSaving]      = useState(false);
   const [saved,       setSaved]       = useState(false);
-  const [previewType, setPreviewType] = useState('fixed');
+  const [previewType, setPreviewType] = useState(initialType);
   const [previewDisc, setPreviewDisc] = useState('all');
+
+  const settings = allSettings[previewType] || DEFAULT;
 
   useEffect(() => {
     API.get('/api/shop/customization')
-      .then(r => setSettings({ ...DEFAULT, ...r.data.customization }))
+      .then(r => setAllSettings(r.data.customization || {}))
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);
 
   const set = useCallback((key, val) =>
-    setSettings(prev => ({ ...prev, [key]: val })), []);
+    setAllSettings(prev => ({
+      ...prev,
+      [previewType]: { ...(prev[previewType] || DEFAULT), [key]: val },
+    })), [previewType]);
 
   const save = async () => {
     setSaving(true);
     try {
-      await API.put('/api/shop/customization', settings);
+      await API.put('/api/shop/customization', { type: previewType, ...settings });
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) { console.error(e); }
@@ -338,7 +343,9 @@ export default function Customization() {
       <div className="cu-topbar">
         <div className="cu-topbar__left">
           <h1 className="cu-topbar__title">Customization</h1>
-          <span className="cu-topbar__sub">Customize how your bundle widget looks on the storefront</span>
+          <span className="cu-topbar__sub">
+            Editing the <strong>{BUNDLE_TYPES.find(t => t.value === previewType)?.label}</strong> widget style — change the "Type" selector below to edit another bundle type.
+          </span>
         </div>
         <button
           className={`cu-save-btn${saving ? ' cu-save-btn--loading' : ''}${saved ? ' cu-save-btn--saved' : ''}`}
@@ -461,7 +468,12 @@ export default function Customization() {
             <ChipSelect label="Type"
               options={BUNDLE_TYPES}
               value={previewType}
-              onChange={setPreviewType}
+              onChange={v => {
+                setPreviewType(v);
+                const url = new URL(window.location.href);
+                url.searchParams.set('type', v);
+                window.history.replaceState(null, '', url);
+              }}
             />
             <ChipSelect label="Discount on"
               options={DISCOUNT_OPTS}

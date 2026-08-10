@@ -3,18 +3,11 @@ import {
   Page, Card, BlockStack, InlineGrid,
   Text, Button, Badge, List, Banner, Divider,
 } from '@shopify/polaris';
-import axios from 'axios';
+import API from '../api/shopifyClient';
 
-// Use same relative-URL + shop-param pattern as the rest of the app
+// Persist shop domain for UI purposes only (not used to authenticate API calls)
 const shopFromUrl = new URLSearchParams(window.location.search).get('shop');
 if (shopFromUrl) localStorage.setItem('bb_shop', shopFromUrl);
-const shop = shopFromUrl || localStorage.getItem('bb_shop');
-
-const API = axios.create({ baseURL: '/', withCredentials: true });
-API.interceptors.request.use((config) => {
-  if (shop) config.params = { ...config.params, shop };
-  return config;
-});
 
 const PLAN_COLORS = {
   free:    { badge: 'info',    btnVariant: 'secondary' },
