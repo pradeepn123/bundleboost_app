@@ -1,6 +1,7 @@
 const express = require('express');
 const axios   = require('axios');
 const Shop    = require('../models/Shop');
+const Analytics = require('../models/Analytics');
 const verifySession = require('../middleware/verifySession');
 
 const router = express.Router();
@@ -8,6 +9,32 @@ const router = express.Router();
 router.get('/settings', verifySession, async (req, res) => {
   const shop = await Shop.findOne({ shopDomain: req.shopDomain });
   res.json({ currency: shop?.currency || 'USD' });
+});
+
+// GET /api/shop/setup-status — is the storefront widget actually live?
+//
+// The app embed has to be switched on in the merchant's theme before anything
+// renders, and nothing in the admin can tell you whether they did it. Rather
+// than request the `read_themes` scope just to inspect the theme, we infer it
+// from evidence: if the widget has ever reported a view, it is installed and
+// running. That's a true positive with no extra permissions.
+router.get('/setup-status', verifySession, async (req, res) => {
+  try {
+    const lastView = await Analytics.findOne(
+      { shop: req.shopDomain, event: 'widget_view' },
+      { date: 1 },
+      { sort: { date: -1 } }
+    );
+    res.json({
+      widgetSeen: Boolean(lastView),
+      lastWidgetViewAt: lastView?.date || null,
+      themeEditorUrl: `https://${req.shopDomain}/admin/themes/current/editor`
+        + `?context=apps&activateAppId=${process.env.SHOPIFY_API_KEY}/bundleboost-widget`,
+    });
+  } catch (err) {
+    console.error('[BundleBoost] setup-status error:', err.message);
+    res.status(500).json({ error: 'Failed to read setup status' });
+  }
 });
 
 const { BUNDLE_TYPES, resolveFullMap } = require('../utils/customization');

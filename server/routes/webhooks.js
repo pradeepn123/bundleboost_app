@@ -3,17 +3,9 @@ const crypto = require("crypto");
 const Shop = require("../models/Shop");
 const Bundle = require("../models/Bundle");
 const Analytics = require("../models/Analytics");
+const { verifyWebhookHmac } = require("../utils/verifyWebhook");
 
 const router = express.Router();
-
-function verifyWebhookHmac(req) {
-  const hmac = req.headers["x-shopify-hmac-sha256"];
-  const digest = crypto
-    .createHmac("sha256", process.env.SHOPIFY_API_SECRET)
-    .update(req.body)
-    .digest("base64");
-  return crypto.timingSafeEqual(Buffer.from(digest), Buffer.from(hmac));
-}
 
 // POST /webhooks/app/uninstalled
 router.post("/app/uninstalled", async (req, res) => {
@@ -66,6 +58,14 @@ router.post("/orders/paid", async (req, res) => {
           discountSaved: discount,
           variant: (props["_ab_variant"] === "A" || props["_ab_variant"] === "B") ? props["_ab_variant"] : undefined,
         });
+
+        // Lifetime counters shown on the bundle list. This is the only place
+        // they're incremented — the public /track endpoint can't be trusted
+        // with revenue, so purchases are counted solely from this signed webhook.
+        await Bundle.updateOne(
+          { _id: bundleId, shopDomain },
+          { $inc: { totalSales: item.quantity || 1, totalRevenue: revenue } }
+        );
       } catch (itemErr) {
         console.error("[BundleBoost] orders/paid line item error:", itemErr.message);
       }
@@ -74,6 +74,34 @@ router.post("/orders/paid", async (req, res) => {
     res.status(200).send("OK");
   } catch (err) {
     console.error("Orders/paid webhook error:", err.message);
+    res.status(500).send("Error");
+  }
+});
+
+// POST /webhooks/app-subscriptions/update — keeps the stored plan in sync when a
+// merchant cancels, downgrades, or their subscription expires/is declined.
+// Without this a cancelled shop would keep its paid bundle limit indefinitely.
+router.post("/app-subscriptions/update", async (req, res) => {
+  if (!verifyWebhookHmac(req)) return res.status(401).send("Unauthorized");
+  const shopDomain = req.headers["x-shopify-shop-domain"];
+
+  try {
+    const payload = JSON.parse(req.body);
+    const sub = payload.app_subscription || payload;
+    const status = String(sub.status || '').toUpperCase();
+
+    // Anything other than an active (or still-trialling) subscription means the
+    // shop is no longer entitled to a paid tier.
+    if (!['ACTIVE', 'ACCEPTED'].includes(status)) {
+      await Shop.findOneAndUpdate(
+        { shopDomain },
+        { plan: 'free', billingChargeId: null }
+      );
+      console.log(`[BundleBoost] Subscription ${status} — ${shopDomain} moved to free`);
+    }
+    res.status(200).send("OK");
+  } catch (err) {
+    console.error("app_subscriptions/update webhook error:", err.message);
     res.status(500).send("Error");
   }
 });

@@ -139,6 +139,21 @@
       box-shadow: 0 4px 20px rgba(0,0,0,0.08);
     }
 
+    .bb-hero-img { display: block; width: 100%; max-height: 220px; object-fit: cover; }
+
+    /* Inline reason an add-to-cart was rejected (sold out, unpublished, etc.) */
+    .bb-cart-error {
+      display: none;
+      background: #fef2f2;
+      border: 1px solid #fca5a5;
+      color: #b91c1c;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
     /* ── Shared header ── */
     .bb-hd {
       background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
@@ -197,12 +212,19 @@
       font-size: 26px; flex-shrink: 0;
     }
     .bb-item-info { flex: 1; min-width: 0; }
+    .bb-item-link { text-decoration: none; color: inherit; display: block; cursor: pointer; }
+    .bb-item-link:hover .bb-item-title { text-decoration: underline; }
     .bb-item-title {
       font-size: 13px; font-weight: 600; color: var(--bb-text-color, #0f172a);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       margin-bottom: 3px;
     }
     .bb-item-price { font-size: 13px; color: #64748b; }
+    .bb-item-tag {
+      display: inline-block; font-size: 10px; font-weight: 700; color: #64748b;
+      background: #f1f5f9; border-radius: 4px; padding: 1px 6px; margin-bottom: 3px;
+    }
+    .bb-item-tag--on { color: #047857; background: #d1fae5; }
     .bb-variant-select {
       margin-top: 6px; max-width: 180px; padding: 5px 8px;
       border: 1px solid var(--bb-variant-border, #e2e8f0); border-radius: 6px;
@@ -279,7 +301,7 @@
     .bb-tier.bb-sel { border-color: #10b981; background: #f0fdf4; }
     .bb-best-tag {
       position: absolute; top: 0; right: 0;
-      background: #f97316; color: #fff;
+      background: #dc2626; color: #fff;
       font-size: 10px; font-weight: 800;
       padding: 3px 10px; letter-spacing: 0.5px;
       border-bottom-left-radius: 8px;
@@ -360,6 +382,43 @@
   `;
   document.head.appendChild(css);
 
+  // Shows why an add-to-cart failed, inline, above the button.
+  //
+  // Shopify rejects the whole request if any single line is unavailable (sold
+  // out, unpublished, exceeds stock) and returns a shopper-readable reason.
+  // That used to go only to console.error, so the button just silently reset
+  // and the shopper was left thinking the store was broken.
+  function showCartError(root, message) {
+    let box = root.querySelector('.bb-cart-error');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'bb-cart-error';
+      // Sits directly above the CTA so it can't be missed.
+      const btn = root.querySelector('#bb-btn');
+      btn?.parentNode?.insertBefore(box, btn);
+    }
+    box.textContent = message;
+    box.style.display = 'block';
+  }
+
+  function clearCartError(root) {
+    const box = root.querySelector('.bb-cart-error');
+    if (box) box.style.display = 'none';
+  }
+
+  // Pulls the clearest message out of a /cart/add.js error body.
+  function cartErrorMessage(err) {
+    if (!err) return 'Could not add this bundle to your cart. Please try again.';
+    if (typeof err.description === 'string' && err.description) return err.description;
+    if (typeof err.message === 'string' && err.message && err.message !== 'Cart Error') return err.message;
+    // Per-line errors come back keyed by variant id.
+    if (err.errors && typeof err.errors === 'object') {
+      const first = Object.values(err.errors).flat()[0];
+      if (typeof first === 'string') return first;
+    }
+    return 'One of the items in this bundle is unavailable right now.';
+  }
+
   function openCartDrawer() {
     const drawerEl = document.querySelector('cart-drawer');
     if (drawerEl) {
@@ -397,11 +456,21 @@
     const activeVariant = (i) => (products[i].variants && sel[i] >= 0) ? products[i].variants[sel[i]] : null;
     const activePrice   = (i) => { const v = activeVariant(i); return v ? v.price : parseFloat(products[i].price || 0); };
 
+    // "Discount application": whether the discount applies to every product in
+    // the bundle, or only a merchant-chosen subset.
+    const discScope = bundle.discountScope || 'bundle';
+    const discIds   = new Set((bundle.discountProductIds || []).map(String));
+    const isDiscounted = (p) => discScope !== 'specific' || discIds.has(String(p.productId));
+
     function calcTotals() {
       const gross = products.reduce((sum, p, i) => sum + activePrice(i) * (p.quantity || 1), 0);
-      const disc  = tier.discountType === 'percentage'
-        ? gross * tier.discountValue / 100
-        : Math.min(tier.discountValue, gross);
+      const discBase = discScope === 'specific'
+        ? products.reduce((sum, p, i) => sum + (isDiscounted(p) ? activePrice(i) * (p.quantity || 1) : 0), 0)
+        : gross;
+      const disc = (tier.discountType === 'none' || !tier.discountValue) ? 0
+        : tier.discountType === 'percentage'
+          ? discBase * tier.discountValue / 100
+          : Math.min(tier.discountValue, discBase);
       return { gross, disc, net: gross - disc };
     }
     const discLabel = tier.discountType === 'percentage'
@@ -423,15 +492,17 @@
 
     function itemsHTML() {
       return products.map((p, i) => {
+        const url = p.handle ? `/products/${p.handle}` : null;
         const img = p.image
           ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
           : `<div class="bb-item-placeholder">📦</div>`;
         return `
           ${i > 0 ? '<div class="bb-plus-sep">+</div>' : ''}
           <div class="bb-item">
-            ${img}
+            ${url ? `<a href="${url}" class="bb-item-link">${img}</a>` : img}
             <div class="bb-item-info">
-              <div class="bb-item-title">${p.title}</div>
+              ${url ? `<a href="${url}" class="bb-item-link bb-item-title">${p.title}</a>` : `<div class="bb-item-title">${p.title}</div>`}
+              ${discScope === 'specific' ? `<span class="bb-item-tag${isDiscounted(p) ? ' bb-item-tag--on' : ''}">${isDiscounted(p) ? 'Discounted' : 'Full price'}</span>` : ''}
               ${showPerItem ? `<div class="bb-item-price">${money(activePrice(i))}</div>` : ''}
               ${variantPickerHTML(p, i)}
             </div>
@@ -443,6 +514,7 @@
     function render() {
       const { gross, disc, net } = calcTotals();
       root.innerHTML = `
+        ${bundle.heroImageUrl ? `<img class="bb-hero-img" src="${bundle.heroImageUrl}" alt="${bundle.name}" loading="lazy" />` : ''}
         <div class="bb-hd">
           <span class="bb-hd-icon">🎁</span>
           <div>
@@ -490,6 +562,7 @@
         const btn = root.querySelector('#bb-btn');
         btn.textContent = 'Adding…';
         btn.disabled = true;
+        clearCartError(root);
         try {
           const items = products
             .map((p, i) => {
@@ -525,10 +598,13 @@
           } else {
             const err = await r.json().catch(() => ({}));
             console.error('[BundleBoost] cart/add.js failed:', err);
-            throw new Error('Cart error');
+            showCartError(root, cartErrorMessage(err));
+            btn.textContent = 'Add Bundle to Cart';
+            btn.disabled = false;
           }
         } catch (e) {
           console.error('[BundleBoost]', e);
+          showCartError(root, 'Could not reach the cart. Please check your connection and try again.');
           btn.textContent = 'Add Bundle to Cart';
           btn.disabled = false;
         }
@@ -553,12 +629,16 @@
       || bundle.name;
     const productImage = shopifyProduct?.featured_image || shopifyProduct?.images?.[0] || null;
 
-    let sel = 0;
+    // Honour the "Selected by default" flag from the admin; fall back to the first tier.
+    const defaultIdx = tiers.findIndex((t) => t.selectedByDefault);
+    let sel = defaultIdx >= 0 ? defaultIdx : 0;
 
     function calc(tier) {
       const gross = unitPrice * tier.quantity;
-      const disc = tier.discountType === 'percentage'
-        ? gross * tier.discountValue / 100 : tier.discountValue;
+      let disc = 0;
+      if (tier.discountType === 'percentage') disc = gross * tier.discountValue / 100;
+      else if (tier.discountType === 'fixed') disc = tier.discountValue;
+      // 'none' (or a missing/zero value) leaves disc at 0
       return { gross, disc, net: gross - disc };
     }
 
@@ -582,26 +662,34 @@
         </div>`;
     }
 
+    // The recommended tier: 2nd option when there are 3+, otherwise the last.
+    const bestIdx = tiers.length >= 3 ? 1 : tiers.length - 1;
+
     function tierHTML(tier, i) {
       const { disc, net } = calc(tier);
-      const isBest = tiers.length > 1 && i === tiers.length - 1;
+      const isBest = tiers.length > 1 && i === bestIdx;
       const isSel  = i === sel;
+      const noDisc = tier.discountType === 'none' || !tier.discountValue;
       const discLabel = tier.discountType === 'percentage'
         ? `${tier.discountValue}% off` : `${money(tier.discountValue)} off`;
+      const qtyLabel = tier.allowExtra ? `${tier.quantity}+` : tier.quantity;
+      const qtyText = (tier.tierTitle || 'Buy {quantity}').replace(/\{quantity\}/g, qtyLabel);
+      const saveText = tier.tierLabel || (noDisc ? 'Standard' : `Save ${discLabel}`);
+      const badge = tier.badge || (isBest && !noDisc ? 'MOST POPULAR' : '');
       return `
         <div class="bb-tier${isSel ? ' bb-sel' : ''}" data-i="${i}">
-          ${isBest ? '<div class="bb-best-tag">BEST VALUE</div>' : ''}
+          ${badge ? `<div class="bb-best-tag">${badge}</div>` : ''}
           <div class="bb-tier-l">
             <div class="bb-radio"></div>
             <div>
-              <div class="bb-tier-qty">Buy ${tier.quantity}</div>
-              <div class="bb-tier-save">Save ${discLabel}</div>
+              <div class="bb-tier-qty">${qtyText}</div>
+              <div class="bb-tier-save">${saveText}</div>
             </div>
           </div>
           <div class="bb-tier-r">
-            <span class="bb-pill ${isBest ? 'bb-pill-orange' : 'bb-pill-green'}">
+            ${noDisc ? '' : `<span class="bb-pill ${isBest ? 'bb-pill-orange' : 'bb-pill-green'}">
               ${tier.discountType === 'percentage' ? `${tier.discountValue}% OFF` : `${money(tier.discountValue)} OFF`}
-            </span>
+            </span>`}
             <span class="bb-tier-total">${money(net)}</span>
           </div>
         </div>`;
@@ -655,6 +743,7 @@
         const btn  = root.querySelector('#bb-btn');
         btn.textContent = 'Adding…';
         btn.disabled = true;
+        clearCartError(root);
         try {
           const vId = variant?.id || activeVariantId;
           if (!vId) throw new Error('No variant');
@@ -690,10 +779,15 @@
               btn.disabled = false;
             }, 2500);
           } else {
-            throw new Error('Cart error');
+            const err = await r.json().catch(() => ({}));
+            console.error('[BundleBoost] cart/add.js failed:', err);
+            showCartError(root, cartErrorMessage(err));
+            btn.textContent = `Add ${tiers[sel].quantity} to Cart`;
+            btn.disabled = false;
           }
         } catch (e) {
           console.error('[BundleBoost]', e);
+          showCartError(root, 'Could not reach the cart. Please check your connection and try again.');
           btn.textContent = `Add ${tiers[sel].quantity} to Cart`;
           btn.disabled = false;
         }
@@ -743,6 +837,8 @@
 
     function rewardRowHTML(p, i) {
       const { gross, net } = rewardPrice(p);
+      const url = p.handle ? `/products/${p.handle}` : null;
+      const stop = url ? ' onclick="event.stopPropagation()"' : '';
       const img = p.image
         ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
         : `<div class="bb-item-placeholder">🎁</div>`;
@@ -753,9 +849,9 @@
       return `
         <div class="bb-item${chooseMode ? ' bb-selectable' : ''}${isSel ? ' bb-sel' : ''}" data-i="${i}">
           ${chooseMode ? '<div class="bb-item-radio"></div>' : ''}
-          ${img}
+          ${url ? `<a href="${url}" class="bb-item-link"${stop}>${img}</a>` : img}
           <div class="bb-item-info">
-            <div class="bb-item-title">${p.title}</div>
+            ${url ? `<a href="${url}" class="bb-item-link bb-item-title"${stop}>${p.title}</a>` : `<div class="bb-item-title">${p.title}</div>`}
             <div class="bb-item-price">${priceHTML}</div>
           </div>
           <span class="bb-pill bb-pill-green">${discLabel}</span>
@@ -809,6 +905,7 @@
         const btn = root.querySelector('#bb-btn');
         btn.textContent = 'Adding…';
         btn.disabled = true;
+        clearCartError(root);
         try {
           const chosen = chooseMode ? [rewards[sel]] : rewards;
           const items = chosen
@@ -839,10 +936,15 @@
               btn.disabled = false;
             }, 2500);
           } else {
-            throw new Error('Cart error');
+            const err = await r.json().catch(() => ({}));
+            console.error('[BundleBoost] cart/add.js failed:', err);
+            showCartError(root, cartErrorMessage(err));
+            btn.textContent = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
+            btn.disabled = false;
           }
         } catch (e) {
           console.error('[BundleBoost]', e);
+          showCartError(root, 'Could not reach the cart. Please check your connection and try again.');
           btn.textContent = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
           btn.disabled = false;
         }
@@ -882,13 +984,17 @@
     applyCustomization(root, bundle.customization);
 
     try {
+      // Pick the layout from the bundle's own type, not from how many products
+      // it happens to hold. Counting products meant a Fixed bundle containing a
+      // single product fell through to the volume renderer — losing its variant
+      // picker and per-item rows, and showing quantity tiers it never had.
+      const productCount = (bundle.products || []).length;
       if (isBogo) {
         renderBogoBundle(root, bundle);
-      } else if (bundle.products && bundle.products.length >= 2) {
-        // Multi-product bundle: has 2+ different products stored → show FBP-style
+      } else if (bundle.bundleType === 'fixed' || bundle.bundleType === 'mix_match' || productCount >= 2) {
         renderMultiProductBundle(root, bundle);
       } else {
-        // Volume discount: single product with quantity tiers
+        // Volume discount: one product, several quantity tiers.
         renderVolumeBundle(root, bundle, tiers, shopifyProduct);
       }
     } catch (e) {

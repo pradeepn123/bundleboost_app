@@ -27,7 +27,7 @@ router.post("/", async (req, res) => {
     title, name, bundleType, description, products, discountTiers, isActive, cartPresentation, discountCode,
     bogoTemplate, triggerType, triggerProducts, rewardProducts, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
     variantsAllowed, variantSelector, discountLabel, showPricePerItem, hideCompareAtPrice, startAt, endAt,
-    displayTitle, heroProductId,
+    displayTitle, heroProductId, mediaProductIds, customMedia, discountScope, discountProductIds,
   } = req.body;
   const bundleName = name || title;
   const isBogo = bundleType === 'bogo';
@@ -81,10 +81,12 @@ router.post("/", async (req, res) => {
             bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
           }
         : {
-            displayTitle, heroProductId,
+            displayTitle, heroProductId, mediaProductIds, customMedia,
             variantsAllowed, variantSelector,
             discountLabel, showPricePerItem, hideCompareAtPrice,
             startAt: startAt || null, endAt: endAt || null,
+            discountScope: discountScope || 'bundle',
+            discountProductIds: discountScope === 'specific' ? (discountProductIds || []) : [],
           }),
     });
 
@@ -160,7 +162,7 @@ router.delete("/:id", async (req, res) => {
 router.get("/products", async (req, res) => {
   const { query } = req.query;
   try {
-    const params = { limit: 20, fields: "id,title,variants,image" };
+    const params = { limit: 20, fields: "id,title,handle,variants,image" };
     if (query && query.trim()) params.title = query.trim();
 
     const response = await axios.get(

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Spinner } from '@shopify/polaris';
 import { useNavigate } from 'react-router-dom';
-import { getBundles, getAnalytics } from '../api/bundles';
+import { getBundles, getAnalytics, getSetupStatus } from '../api/bundles';
 import { useCurrency } from '../hooks/useCurrency';
 import './Dashboard.css';
 
@@ -109,13 +109,19 @@ export default function Dashboard() {
   const [loading,   setLoading]   = useState(true);
   const [period,    setPeriod]    = useState(30);
   const [showAll,   setShowAll]   = useState(false);
+  const [setup,     setSetup]     = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
-    Promise.all([getBundles(), getAnalytics(period)])
-      .then(([bRes, aRes]) => {
+    Promise.all([
+      getBundles(),
+      getAnalytics(period),
+      getSetupStatus().catch(() => null),
+    ])
+      .then(([bRes, aRes, sRes]) => {
         setBundles(bRes.data.bundles || []);
         setAnalytics(aRes.data.success ? aRes.data.summary : null);
+        setSetup(sRes?.data || null);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -124,11 +130,22 @@ export default function Dashboard() {
   useEffect(() => { load(); }, [load]);
 
   const activeBundles = bundles.filter((b) => b.isActive).length;
-  const stepsTotal    = 4;
+  // The theme app embed has to be switched on before anything renders on the
+  // storefront, and it's the step merchants most often miss — a bundle can look
+  // perfectly set up in here while shoppers see nothing.
+  const widgetLive     = Boolean(setup?.widgetSeen);
+  const themeEditorUrl = setup?.themeEditorUrl;
+  const openThemeEditor = () => { if (themeEditorUrl) window.open(themeEditorUrl, '_top'); };
+  // Bundles are live but the widget has never once rendered → almost certainly
+  // the app embed is still off. Worth shouting about.
+  const widgetMissing = bundles.some((b) => b.isActive) && setup && !widgetLive;
+
+  const stepsTotal    = 5;
   const stepsDone     = [
     true,
     bundles.length > 0,
     bundles.some((b) => b.isActive),
+    widgetLive,
     (analytics?.purchases || 0) > 0,
   ].filter(Boolean).length;
 
@@ -179,6 +196,27 @@ export default function Dashboard() {
           </button>
         </div>
       </div>
+
+      {/* ── Widget-not-live warning ──
+          Active bundles but the storefront widget has never reported a view:
+          the theme app embed is almost certainly still switched off, so
+          shoppers are seeing nothing at all. */}
+      {widgetMissing && (
+        <div className="db-alert">
+          <div className="db-alert__icon">⚠️</div>
+          <div className="db-alert__body">
+            <div className="db-alert__title">Your bundles aren't showing on your storefront yet</div>
+            <p className="db-alert__text">
+              BundleBoost needs to be switched on in your theme before shoppers can see your
+              bundles. Open the theme editor, enable <strong>BundleBoost Widget</strong> under
+              App embeds, and hit Save.
+            </p>
+          </div>
+          <button onClick={openThemeEditor} className="db-alert__btn" disabled={!themeEditorUrl}>
+            Open theme editor <IcoArrow />
+          </button>
+        </div>
+      )}
 
       <div className="db-body">
 
@@ -402,6 +440,7 @@ export default function Dashboard() {
                 <Step done label="Install BundleBoost" />
                 <Step done={bundles.length > 0}              label="Create your first bundle"  actionLabel="Create"        action={() => navigate('/bundles/new')} />
                 <Step done={bundles.some((b) => b.isActive)} label="Activate a bundle"          actionLabel="Manage"        action={() => navigate('/bundles')} />
+                <Step done={widgetLive}                     label="Turn on the widget in your theme" actionLabel="Open theme editor" action={openThemeEditor} />
                 <Step done={(analytics?.purchases || 0) > 0} label="Make your first bundle sale" actionLabel="View analytics" action={() => navigate('/analytics')} />
               </div>
             </div>

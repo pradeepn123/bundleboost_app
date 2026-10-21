@@ -3,11 +3,14 @@ const mongoose = require("mongoose");
 const discountTierSchema = new mongoose.Schema(
   {
     quantity:      { type: Number, required: true, min: 1 },
-    discountType:  { type: String, enum: ["percentage", "fixed"], default: "percentage" },
+    discountType:  { type: String, enum: ["percentage", "fixed", "none"], default: "percentage" },
     discountValue: { type: Number, required: true, min: 0 },
     tierTitle:     { type: String, default: '' },
     tierLabel:     { type: String, default: '' },
     tierTag:       { type: String, default: '' },
+    badge:         { type: String, default: '' },
+    selectedByDefault: { type: Boolean, default: false },
+    allowExtra:        { type: Boolean, default: false },
   },
   { _id: false }
 );
@@ -20,6 +23,7 @@ const bundleProductSchema = new mongoose.Schema(
     price: { type: Number, required: true },
     quantity: { type: Number, default: 1 },
     image: { type: String },
+    handle: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -44,6 +48,14 @@ const bundleSchema = new mongoose.Schema(
     // Customer-facing title/media (fixed & volume/mix bundles)
     displayTitle:   { type: String, trim: true, default: '' },
     heroProductId:  { type: String, default: '' },
+    mediaProductIds: [{ type: String }],
+    // Locally-uploaded media images (no Shopify Files integration yet, so these
+    // are stored inline as data URLs). Referenced from mediaProductIds as "upload:<id>".
+    customMedia: [{ id: { type: String }, url: { type: String }, _id: false }],
+
+    // Fixed bundle: where the discount is applied
+    discountScope:      { type: String, enum: ['bundle', 'specific'], default: 'bundle' },
+    discountProductIds: [{ type: String }],
 
     // Advanced settings
     variantsAllowed:    { type: Boolean, default: false },

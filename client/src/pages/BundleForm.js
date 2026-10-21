@@ -1,21 +1,55 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Spinner, Button } from '@shopify/polaris';
+import { Spinner, Button, Select } from '@shopify/polaris';
 import { useNavigate, useParams } from 'react-router-dom';
-import { createBundle, getBundle, updateBundle, deleteBundle, searchProducts, getAbTest, startAbTest, stopAbTest } from '../api/bundles';
+import ReactQuill from 'react-quill-new';
+import 'react-quill-new/dist/quill.snow.css';
+import { createBundle, getBundle, getBundles, updateBundle, deleteBundle, searchProducts, getAbTest, startAbTest, stopAbTest, getCustomization } from '../api/bundles';
 import { useCurrency } from '../hooks/useCurrency';
 import {
   IconHelpCircle, IconBack, IconChevron, IconSearch,
   IconPlus, IconClose, IconTrash, IconInfo, IconSelect, IconBox,
+  IconSparkle,
 } from './BundleIcons';
 import { BUNDLE_TYPES } from './BundleIllustrations';
 import './BundleForm.css';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
-const EMPTY_TIER = {
-  quantity: 2, discountType: 'percentage', discountValue: 10,
-  tierTitle: '', tierLabel: '', tierTag: '', badge: '',
-  selectedByDefault: false, allowExtra: false,
-};
+// A fresh Volume Discounts bundle starts with three options: a "buy 1" baseline
+// (no discount, quantity locked) plus two discount tiers.
+const DEFAULT_VOLUME_TIERS = [
+  { quantity: 1, discountType: 'none',       discountValue: 0,  tierTitle: 'Buy {quantity}', tierLabel: 'Standard', tierTag: '', badge: '', selectedByDefault: true,  allowExtra: false },
+  { quantity: 2, discountType: 'percentage', discountValue: 10, tierTitle: 'Buy {quantity}', tierLabel: '',         tierTag: '', badge: '', selectedByDefault: false, allowExtra: false },
+  { quantity: 3, discountType: 'percentage', discountValue: 15, tierTitle: 'Buy {quantity}', tierLabel: '',         tierTag: '', badge: '', selectedByDefault: false, allowExtra: false },
+];
+
+// Turns the shop's saved widget appearance settings into CSS custom properties
+// for the live preview, so it shows the same colours the storefront renders.
+// Mirrors applyCustomization() in extensions/bundleboost-widget/assets/bundle-widget.js.
+function customizationVars(c) {
+  if (!c) return undefined;
+  return {
+    '--bbp-bg':            c.bgType === 'colored' ? (c.bgColor || '#fff') : '#fff',
+    '--bbp-border-color':  c.borderColor || '#e1e3e5',
+    '--bbp-border-width':  `${Math.min(4, Math.max(0, Math.round(c.borderWidth ?? 1)))}px`,
+    '--bbp-radius':        `${c.borderRadius ?? 10}px`,
+    '--bbp-text':          c.textColor || '#202223',
+    '--bbp-btn-bg':        c.buttonBgColor || '#202223',
+    '--bbp-btn-color':     c.buttonTextColor || '#fff',
+    '--bbp-variant-bg':    c.variantBgColor || '#fff',
+    '--bbp-variant-border': c.variantBorderColor || '#e1e3e5',
+    '--bbp-badge-bg':      c.badgeEnabled ? (c.badgeBgColor || '#dc2626') : '#dc2626',
+    '--bbp-badge-color':   c.badgeEnabled ? (c.badgeTextColor || '#fff') : '#fff',
+    ...(c.fontFamily ? { '--bbp-font': c.fontFamily } : {}),
+    '--bbp-font-size':     `${c.fontSize || 14}px`,
+  };
+}
+
+// Active-date fields are entered in the admin's own timezone — shown in the
+// labels so there's no ambiguity about what "start time" means.
+const localTimeZone = (() => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time'; }
+  catch (_) { return 'local time'; }
+})();
 
 // Splits a stored ISO datetime back into local <input type="date"/"time"> string values.
 function splitDateTime(iso) {
@@ -48,6 +82,80 @@ function SelectWrap({ value, onChange, children, sm }) {
     <div className={`bf-select-wrap${sm ? ' bf-select-wrap--sm' : ''}`}>
       <select value={value} onChange={onChange}>{children}</select>
       <span className="bf-select-icon"><IconSelect /></span>
+    </div>
+  );
+}
+
+// ── RichText ───────────────────────────────────────────────────────────────────
+// Same Quill editor Shopify's classic product-description field is built on.
+// The array form lets Quill build the toolbar (and fill in its own icons) —
+// grouped/ordered to match Shopify's own product description editor:
+// B/I/U/S, inline code, super/subscript, lists, outdent, 4 separate align buttons.
+const RT_MODULES = {
+  toolbar: [
+    ['bold', 'italic', 'underline', 'strike'],
+    ['code'],
+    [{ script: 'super' }, { script: 'sub' }],
+    [{ list: 'bullet' }, { list: 'ordered' }],
+    [{ indent: '-1' }],
+    [{ align: '' }, { align: 'center' }, { align: 'right' }, { align: 'justify' }],
+  ],
+  history: { delay: 500, maxStack: 100, userOnly: true },
+};
+const RT_FORMATS = ['bold', 'italic', 'underline', 'strike', 'code', 'script', 'list', 'indent', 'align'];
+
+// Quill ships no built-in "Undo"/"Redo" toolbar control — these are its own
+// icon markup (same style as every other toolbar button) for the pair we
+// append after Quill builds its toolbar.
+const RT_UNDO_SVG = '<svg viewBox="0 0 18 18"><polygon class="ql-fill ql-stroke" points="6 10 4 12 2 10 6 10"></polygon><path class="ql-stroke" d="M8.09,13.91A4.6,4.6,0,0,0,9,14,5,5,0,1,0,4,9"></path></svg>';
+const RT_REDO_SVG = '<svg viewBox="0 0 18 18"><polygon class="ql-fill ql-stroke" points="12 10 14 12 16 10 12 10"></polygon><path class="ql-stroke" d="M9.91,13.91A4.6,4.6,0,0,1,9,14,5,5,0,1,1,14,9"></path></svg>';
+
+function RichText({ value, onChange, placeholder }) {
+  const wrapRef = useRef(null);
+  const quillRef = useRef(null);
+
+  // Append a right-aligned Undo/Redo group to Quill's own toolbar and wire
+  // the clicks straight to the editor's history module.
+  useEffect(() => {
+    const editor = quillRef.current?.getEditor?.();
+    const toolbarEl = wrapRef.current?.querySelector('.ql-toolbar');
+    if (!editor || !toolbarEl || toolbarEl.querySelector('.ql-undo')) return;
+
+    const group = document.createElement('span');
+    group.className = 'ql-formats bf-rt-toolbar__end';
+
+    const makeBtn = (cls, title, svg, onClick) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = cls;
+      btn.title = title;
+      btn.innerHTML = svg;
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+
+    group.appendChild(makeBtn('ql-undo', 'Undo', RT_UNDO_SVG, () => editor.history.undo()));
+    group.appendChild(makeBtn('ql-redo', 'Redo', RT_REDO_SVG, () => editor.history.redo()));
+    toolbarEl.appendChild(group);
+  }, []);
+
+  // Quill emits "<p><br></p>" for an empty doc — normalise that to "" so an
+  // untouched description doesn't get saved as junk markup.
+  const handleChange = (html) => {
+    onChange(html === '<p><br></p>' ? '' : html);
+  };
+
+  return (
+    <div className="bf-rt" ref={wrapRef}>
+      <ReactQuill
+        ref={quillRef}
+        theme="snow"
+        value={value || ''}
+        onChange={handleChange}
+        modules={RT_MODULES}
+        formats={RT_FORMATS}
+        placeholder={placeholder}
+      />
     </div>
   );
 }
@@ -159,6 +267,21 @@ function Accordion({ title, children, defaultOpen = false, badge }) {
         <IconChevron up={open} />
       </button>
       {open && <div className="accordion__body">{children}</div>}
+    </div>
+  );
+}
+
+// ── AdvPanel ───────────────────────────────────────────────────────────────────
+// A collapsible sub-panel used inside the "Advanced settings" accordion.
+function AdvPanel({ title, children, defaultOpen = true }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="adv-panel">
+      <button type="button" className="adv-panel__hd" onClick={() => setOpen(o => !o)}>
+        <span className="adv-panel__title">{title}</span>
+        <span className="adv-panel__chev"><IconChevron up={open} /></span>
+      </button>
+      {open && <div className="adv-panel__body">{children}</div>}
     </div>
   );
 }
@@ -340,120 +463,114 @@ function ProductPicker({ selectedIds, onAdd, onClose }) {
 }
 
 // ── TierRow ────────────────────────────────────────────────────────────────────
-function TierRow({ tier, index, currency, canRemove, isLast, onChange, onRemove }) {
+function TierRow({ tier, index, currency, canRemove, isLast, defaultOpen, onChange, onRemove }) {
+  const [open, setOpen] = useState(defaultOpen);
   const noDiscount = tier.discountType === 'none';
+  const qtyLocked  = index === 0; // the "buy 1" baseline option keeps quantity fixed
+
   return (
     <div className="opt-card">
-      {/* header */}
-      <div className="opt-card__hd">
+      <div className="opt-card__hd" onClick={() => setOpen(o => !o)}>
         <div className="opt-card__hd-l">
-          <span className="opt-card__num">{index + 1}</span>
-          <span className="opt-card__label">Option {index + 1}</span>
+          <span className={`opt-card__chev${open ? ' opt-card__chev--open' : ''}`}><IconChevron up={open} /></span>
+          <span className="opt-card__label">OPTION {index + 1}</span>
         </div>
         {canRemove && (
-          <button className="opt-card__del" onClick={onRemove} title="Remove option">
+          <button className="opt-card__del" title="Remove option"
+            onClick={e => { e.stopPropagation(); onRemove(); }}>
             <IconTrash />
           </button>
         )}
       </div>
 
-      <div className="opt-card__body">
-        {/* Pricing */}
-        <div className="opt-card__section-label">Pricing</div>
-        <div className="opt-card__row1">
-          <div className="opt-card__field">
-            <label className="bf-label--sm">Quantity</label>
-            <input
-              type="number" value={tier.quantity} min={1}
-              onChange={e => onChange('quantity', e.target.value)}
-              className="bf-input bf-input--sm"
-            />
-          </div>
-          <div className="opt-card__field opt-card__field--grow">
-            <label className="bf-label--sm">Discount type</label>
-            <SelectWrap sm value={tier.discountType} onChange={e => onChange('discountType', e.target.value)}>
-              <option value="none">No discount</option>
-              <option value="percentage">Percentage discount</option>
-              <option value="fixed">Fixed amount off</option>
-            </SelectWrap>
-          </div>
-          <div className="opt-card__field">
-            <label className="bf-label--sm">Value</label>
-            <div className="bf-input-sfx">
+      {open && (
+        <div className="opt-card__body">
+          <div className="opt-card__row1">
+            <div className="opt-card__field">
+              <label className="bf-label--sm">Quantity</label>
               <input
-                type="number" value={noDiscount ? 0 : tier.discountValue} min={0}
-                disabled={noDiscount}
-                onChange={e => onChange('discountValue', e.target.value)}
+                type="number" value={tier.quantity} min={1}
+                disabled={qtyLocked}
+                onChange={e => onChange('quantity', e.target.value)}
                 className="bf-input bf-input--sm"
               />
-              <span className="bf-input-sfx__text">
-                {tier.discountType === 'fixed' ? currency : '%'}
-              </span>
+            </div>
+            <div className="opt-card__field opt-card__field--grow">
+              <label className="bf-label--sm">Discount type</label>
+              <SelectWrap sm value={tier.discountType} onChange={e => onChange('discountType', e.target.value)}>
+                <option value="none">No discount</option>
+                <option value="percentage">Percentage discount</option>
+                <option value="fixed">Fixed amount off</option>
+              </SelectWrap>
+            </div>
+            <div className="opt-card__field">
+              <label className="bf-label--sm">Value</label>
+              <div className="bf-input-sfx">
+                <input
+                  type="number" value={noDiscount ? 0 : tier.discountValue} min={0}
+                  disabled={noDiscount}
+                  onChange={e => onChange('discountValue', e.target.value)}
+                  className="bf-input bf-input--sm"
+                />
+                <span className="bf-input-sfx__text">
+                  {tier.discountType === 'fixed' ? currency : '%'}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="opt-card__divider" />
+          <div className="opt-card__row2">
+            <div className="opt-card__field opt-card__field--grow">
+              <label className="bf-label--sm">Title</label>
+              <input
+                value={tier.tierTitle || ''} placeholder="Buy {quantity}"
+                onChange={e => onChange('tierTitle', e.target.value)}
+                className="bf-input bf-input--sm"
+              />
+            </div>
+            <div className="opt-card__field opt-card__field--grow">
+              <label className="bf-label--sm">Label</label>
+              <input
+                value={tier.tierLabel || ''}
+                placeholder={noDiscount ? 'Standard' : 'Save (discount)'}
+                onChange={e => onChange('tierLabel', e.target.value)}
+                className="bf-input bf-input--sm"
+              />
+            </div>
+            <div className="opt-card__field opt-card__field--grow">
+              <label className="bf-label--sm">Badge</label>
+              <input
+                value={tier.badge || ''}
+                placeholder="e.g. Most popular"
+                onChange={e => onChange('badge', e.target.value)}
+                className="bf-input bf-input--sm"
+              />
+            </div>
+          </div>
 
-        {/* Display */}
-        <div className="opt-card__section-label">Display <span className="opt-card__section-label-opt">(optional)</span></div>
-        <div className="opt-card__row2">
-          <div className="opt-card__field opt-card__field--grow">
-            <label className="bf-label--sm">Title</label>
-            <input
-              value={tier.tierTitle || ''} placeholder={`Buy ${tier.quantity}`}
-              onChange={e => onChange('tierTitle', e.target.value)}
-              className="bf-input bf-input--sm"
-            />
-          </div>
-          <div className="opt-card__field opt-card__field--grow">
-            <label className="bf-label--sm">Label</label>
-            <input
-              value={tier.tierLabel || ''}
-              placeholder={tier.discountType === 'none' ? 'Standard' : `Save (discount)`}
-              onChange={e => onChange('tierLabel', e.target.value)}
-              className="bf-input bf-input--sm"
-            />
-          </div>
-          <div className="opt-card__field opt-card__field--grow">
-            <label className="bf-label--sm">Badge</label>
-            <input
-              value={tier.badge || ''}
-              placeholder="e.g. Most popular"
-              onChange={e => onChange('badge', e.target.value)}
-              className="bf-input bf-input--sm"
-            />
-          </div>
-        </div>
-
-        <div className="opt-card__divider" />
-
-        {/* checkboxes */}
-        <label className="opt-card__chk-row">
-          <input
-            type="checkbox" checked={!!tier.selectedByDefault}
-            onChange={e => onChange('selectedByDefault', e.target.checked)}
-            className="bf-checkbox"
-          />
-          <div>
-            <span className="opt-card__chk-lbl">Selected by default</span>
-            <div className="opt-card__chk-help">Customers will see this option pre-selected when they land on the product page.</div>
-          </div>
-        </label>
-        {isLast && (
           <label className="opt-card__chk-row">
             <input
-              type="checkbox" checked={!!tier.allowExtra}
-              onChange={e => onChange('allowExtra', e.target.checked)}
+              type="checkbox" checked={!!tier.selectedByDefault}
+              onChange={e => onChange('selectedByDefault', e.target.checked)}
               className="bf-checkbox"
             />
-            <div>
-              <span className="opt-card__chk-lbl">Allow extra items</span>
-              <div className="opt-card__chk-help">Customers can buy more than {tier.quantity} units and still get this discount.</div>
-            </div>
+            <span className="opt-card__chk-lbl">Selected by default</span>
+            <span className="opt-card__chk-info" title="Customers see this option pre-selected on the product page.">
+              <IconInfo />
+            </span>
           </label>
-        )}
-      </div>
+          {isLast && (
+            <label className="opt-card__chk-row">
+              <input
+                type="checkbox" checked={!!tier.allowExtra}
+                onChange={e => onChange('allowExtra', e.target.checked)}
+                className="bf-checkbox"
+              />
+              <span className="opt-card__chk-lbl">Allow extra items</span>
+            </label>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -521,39 +638,45 @@ function BundlePreview({
           {discountLabel && <span className="vol-prev__label-badge">{discountLabel}</span>}
         </div>
 
-        {tiers.map((t, i) => {
-          const net    = calcNet(t);
-          const gross  = unitPrice * t.quantity;
-          const isSel  = i === selIdx;
-          const hasBadge = t.badge || (tiers.length > 1 && i === tiers.length - 1 && !t.badge ? 'Most popular' : '');
-          const label  = t.tierLabel || (t.discountType === 'none' ? 'Standard' : t.discountType === 'percentage' ? `Save ${t.discountValue}%` : `Save ${currency}${t.discountValue}`);
-          const tName  = t.tierTitle || (t.allowExtra ? `Buy ${t.quantity}+` : `Buy ${t.quantity}`);
-          return (
-            <div
-              key={i}
-              className={`vol-prev__opt${isSel ? ' vol-prev__opt--sel' : ''}`}
-              onClick={() => setSelIdx(i)}
-            >
-              {hasBadge && <div className="vol-prev__badge">{hasBadge}</div>}
-              <div className="vol-prev__opt-inner">
-                <div className="vol-prev__opt-l">
-                  <div className={`vol-prev__radio${isSel ? ' vol-prev__radio--on' : ''}`}>
-                    {isSel && <div className="vol-prev__radio-dot" />}
+        {(() => {
+          // Auto "Most popular" badge: the recommended middle tier (2nd option)
+          // when there are 3+ tiers, otherwise the last tier.
+          const autoBadgeIdx = tiers.length >= 3 ? 1 : tiers.length - 1;
+          return tiers.map((t, i) => {
+            const net    = calcNet(t);
+            const gross  = unitPrice * t.quantity;
+            const isSel  = i === selIdx;
+            const hasBadge = t.badge || (tiers.length > 1 && i === autoBadgeIdx ? 'Most popular' : '');
+            const label  = t.tierLabel || (t.discountType === 'none' ? 'Standard' : t.discountType === 'percentage' ? `Save ${t.discountValue}%` : `Save ${currency}${t.discountValue}`);
+            const tName  = (t.tierTitle || (t.allowExtra ? `Buy ${t.quantity}+` : `Buy ${t.quantity}`))
+              .replace(/\{quantity\}/g, t.allowExtra ? `${t.quantity}+` : t.quantity);
+            return (
+              <div
+                key={i}
+                className={`vol-prev__opt${isSel ? ' vol-prev__opt--sel' : ''}${hasBadge ? ' vol-prev__opt--badged' : ''}`}
+                onClick={() => setSelIdx(i)}
+              >
+                {hasBadge && <div className="vol-prev__badge">{hasBadge}</div>}
+                <div className="vol-prev__opt-inner">
+                  <div className="vol-prev__opt-l">
+                    <div className={`vol-prev__radio${isSel ? ' vol-prev__radio--on' : ''}`}>
+                      {isSel && <div className="vol-prev__radio-dot" />}
+                    </div>
+                    <span className="vol-prev__opt-name">{tName}</span>
+                    {label && <span className="vol-prev__opt-label">{label}</span>}
                   </div>
-                  <span className="vol-prev__opt-name">{tName}</span>
-                  <span className="vol-prev__opt-label">{label}</span>
+                  <div className="vol-prev__opt-r">
+                    <span className="vol-prev__price">{currency}{net.toFixed(2)}</span>
+                    {net < gross && !hideCompareAtPrice && <span className="vol-prev__orig">{currency}{gross.toFixed(2)}</span>}
+                  </div>
                 </div>
-                <div className="vol-prev__opt-r">
-                  {net < gross && !hideCompareAtPrice && <span className="vol-prev__orig">{currency}{gross.toFixed(2)}</span>}
-                  <span className="vol-prev__price">{currency}{net.toFixed(2)}</span>
-                </div>
+                {showPricePerItem && (
+                  <div className="vol-prev__per-item">{currency}{(net / t.quantity).toFixed(2)} each</div>
+                )}
               </div>
-              {showPricePerItem && (
-                <div className="vol-prev__per-item">{currency}{(net / t.quantity).toFixed(2)} each</div>
-              )}
-            </div>
-          );
-        })}
+            );
+          });
+        })()}
 
         <button className="vol-prev__cta">
           Add {selTier.allowExtra ? `${selTier.quantity}+` : selTier.quantity} to Cart
@@ -1039,19 +1162,29 @@ function PresentationCards({ value, onChange }) {
 }
 
 // ── FixedBundlePreview ────────────────────────────────────────────────────────
-function FixedBundlePreview({ products, currency, discType, discValue, name, heroProductId }) {
-  const total = products.reduce((s, p) => s + parseFloat(p.price || 0) * (p.quantity || 1), 0);
-  const disc  = discType === 'percentage'
-    ? total * (discValue / 100)
-    : Math.min(discValue, total);
+function FixedBundlePreview({
+  products, currency, discType, discValue, name, heroImageUrl,
+  discountScope = 'bundle', discountProductIds = [],
+  variantsAllowed = false, variantSelector = 'dropdown',
+}) {
+  const lineTotal = p => parseFloat(p.price || 0) * (p.quantity || 1);
+  const total = products.reduce((s, p) => s + lineTotal(p), 0);
+  const isDiscounted = p => discountScope !== 'specific' || discountProductIds.includes(p.productId);
+  // The discount base is only the price of the item(s) it actually applies to.
+  const discountBase = discountScope === 'specific'
+    ? products.filter(isDiscounted).reduce((s, p) => s + lineTotal(p), 0)
+    : total;
+  const disc  = discType === 'none' || !discValue ? 0 : discType === 'percentage'
+    ? discountBase * (discValue / 100)
+    : Math.min(discValue, discountBase);
   const net   = total - disc;
-  const hero  = (heroProductId && products.find(p => p.productId === heroProductId)) || products[0];
+  const heroImg = heroImageUrl || products[0]?.image || '';
 
   return (
     <div className="vol-prev">
       <div className="vol-prev__hero">
-        {hero?.image
-          ? <img src={hero.image} alt="" className="vol-prev__hero-img" />
+        {heroImg
+          ? <img src={heroImg} alt="" className="vol-prev__hero-img" />
           : <div className="vol-prev__hero-empty">📦</div>}
       </div>
 
@@ -1076,7 +1209,32 @@ function FixedBundlePreview({ products, currency, discType, discValue, name, her
                     ? <img src={p.image} alt="" />
                     : <span className="bf-thumb-emoji bf-thumb-emoji--sm">📦</span>}
                 </div>
-                <span className="vol-prev__item-name">{p.title}</span>
+                <div className="vol-prev__item-main">
+                  <span className="vol-prev__item-name">{p.title}</span>
+                  {/* Illustrative only — the real option list is fetched live on the storefront. */}
+                  {variantsAllowed && (
+                    variantSelector === 'swatches' ? (
+                      <div className="vol-prev__swatches vol-prev__swatches--item">
+                        {['#111827', '#dc2626', '#2563eb'].map((c, i) => (
+                          <span
+                            key={c}
+                            className={`vol-prev__swatch${i === 0 ? ' vol-prev__swatch--sel' : ''}`}
+                            style={{ background: c }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <select className="vol-prev__variant-select vol-prev__variant-select--item" disabled>
+                        <option>Select variant</option>
+                      </select>
+                    )
+                  )}
+                </div>
+                {discountScope === 'specific' && disc > 0 && (
+                  isDiscounted(p)
+                    ? <span className="vol-prev__item-tag vol-prev__item-tag--on">Discounted</span>
+                    : <span className="vol-prev__item-tag">Full price</span>
+                )}
                 <span className="vol-prev__item-price">{currency}{parseFloat(p.price || 0).toFixed(2)}</span>
               </div>
             ))}
@@ -1290,7 +1448,7 @@ function ABTestModal({ bundleId, currency, currentTitle, currentDiscountType, cu
 function Sidebar({
   preview, isActive, onActiveChange,
   bundleId, isEditing, currency, currentTitle, currentDiscountType, currentDiscountValue,
-  bundleType,
+  bundleType, previewVars,
 }) {
   const navigate = useNavigate();
   const [showAbModal, setShowAbModal] = useState(false);
@@ -1304,12 +1462,19 @@ function Sidebar({
 
   return (
     <div className="bf-grid__sidebar">
-      <div className="sidebar-card">
+      <div className="sidebar-card sidebar-status">
         <div className="sidebar-card__title">Status</div>
-        <SelectWrap value={isActive ? 'active' : 'draft'} onChange={e => onActiveChange(e.target.value === 'active')}>
-          <option value="active">Active</option>
-          <option value="draft">Draft</option>
-        </SelectWrap>
+        <Select
+          label="Status"
+          labelHidden
+          options={[
+            { label: 'Active', value: 'active' },
+            { label: 'Draft', value: 'draft' },
+          ]}
+          value={isActive ? 'active' : 'draft'}
+          onChange={v => onActiveChange(v === 'active')}
+        />
+        <div className="sidebar-status__divider" />
         <Button fullWidth disabled={!isEditing} onClick={() => setShowAbModal(true)}>
           {isEditing ? 'Run A/B test' : 'Save bundle to enable A/B test'}
         </Button>
@@ -1319,7 +1484,7 @@ function Sidebar({
           <span className="sidebar-preview__title">Preview</span>
           <button className="sidebar-preview__customize" onClick={goToCustomize}>Customize</button>
         </div>
-        <div className="sidebar-preview__body">{preview}</div>
+        <div className="sidebar-preview__body" style={previewVars}>{preview}</div>
       </div>
 
       {showAbModal && (
@@ -1361,7 +1526,7 @@ export default function BundleForm() {
   const [isActive,      setIsActive]      = useState(true);
   const [presentation,  setPresentation]  = useState('separate');
   const [products,      setProducts]      = useState([]);
-  const [discountTiers, setDiscountTiers] = useState([{ ...EMPTY_TIER }]);
+  const [discountTiers, setDiscountTiers] = useState(() => DEFAULT_VOLUME_TIERS.map(t => ({ ...t })));
 
   // BOGO-specific
   const [bogoTemplate,      setBogoTemplate]      = useState('addons');
@@ -1378,11 +1543,145 @@ export default function BundleForm() {
   // Fixed bundle specific
   const [fixedDiscType,  setFixedDiscType]  = useState('percentage');
   const [fixedDiscValue, setFixedDiscValue] = useState(10);
+  const [discAppOpen,       setDiscAppOpen]       = useState(true);
+  const [discountScope,     setDiscountScope]     = useState('bundle'); // 'bundle' | 'specific'
+  const [discountProductIds, setDiscountProductIds] = useState([]);
+  const toggleDiscountProduct = (pid) => setDiscountProductIds(prev =>
+    prev.includes(pid) ? prev.filter(id => id !== pid) : [...prev, pid]
+  );
 
   // Volume / general advanced state
   const [appliesToType,    setAppliesToType]    = useState('all');
   const [bundleDisplayTitle, setBundleDisplayTitle] = useState('');
-  const [heroProductId,    setHeroProductId]    = useState('');
+  const [description,      setDescription]      = useState('');
+  // Media: the bundle's images, in order — each entry is either an included
+  // product's image (keyed by productId) or a locally-uploaded one (keyed by
+  // "upload:<id>"). The first entry is the "hero" image used everywhere a
+  // single image is needed (live preview, storefront widget).
+  const [selectedMediaIds, setSelectedMediaIds]  = useState([]);
+  const [customMedia,      setCustomMedia]       = useState([]); // [{ id, url }] — uploaded images
+  // Transient tick-box selection used only for bulk actions ("Delete media").
+  const [checkedMedia,     setCheckedMedia]      = useState([]);
+  const fileInputRef = useRef(null);
+  const toggleMediaChecked = (key) => setCheckedMedia(prev =>
+    prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+  );
+
+  // How many thumbnail columns currently fit beside the hero. The grid auto-fills
+  // columns to span the full width, so this is measured rather than assumed — it
+  // decides when the thumbnails have filled the two rows alongside the hero and
+  // "Add Images" should move to its own row underneath.
+  const mediaWrapRef = useRef(null);
+  const [thumbCols, setThumbCols] = useState(2);
+  useEffect(() => {
+    const el = mediaWrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const MEDIA_HERO = 220, MEDIA_TILE = 96, MEDIA_GAP = 12;
+    const measure = () => {
+      const avail = el.clientWidth - MEDIA_HERO - MEDIA_GAP;
+      setThumbCols(Math.max(1, Math.floor((avail + MEDIA_GAP) / (MEDIA_TILE + MEDIA_GAP))));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [products.length, customMedia.length]);
+
+  // Downscale + compress an uploaded image client-side (no upload backend exists
+  // yet, so images are stored inline as data URLs — keep them small).
+  const readImageFile = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read failed'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('decode failed'));
+      img.onload = () => {
+        const MAX_DIM = 1200;
+        const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  const handleFilesSelected = async (e) => {
+    const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
+    e.target.value = ''; // reset so picking the same file again still fires onChange
+    if (!files.length) return;
+    const results = await Promise.allSettled(files.map(readImageFile));
+    const added = results
+      .filter(r => r.status === 'fulfilled')
+      .map(r => ({ id: `u${Date.now()}${Math.random().toString(36).slice(2, 7)}`, url: r.value }));
+    if (!added.length) return;
+    setCustomMedia(prev => [...prev, ...added]);
+    setSelectedMediaIds(prev => [...prev, ...added.map(m => `upload:${m.id}`)]);
+  };
+  // Bulk "Delete media" — drops the ticked images from the bundle's media (and
+  // discards any uploaded file behind them, which nothing else references).
+  const deleteCheckedMedia = () => {
+    setSelectedMediaIds(prev => prev.filter(k => !checkedMedia.includes(k)));
+    setCustomMedia(prev => prev.filter(m => !checkedMedia.includes(`upload:${m.id}`)));
+    setCheckedMedia([]);
+  };
+
+  // Resolve the ordered media keys into the tiles the grid renders. Anything
+  // whose source has since disappeared (product removed, upload deleted) is
+  // skipped rather than rendered as a broken tile.
+  const productsById = new Map(products.map(p => [p.productId, p]));
+  const uploadsById  = new Map(customMedia.map(m => [m.id, m]));
+  const mediaCandidates = selectedMediaIds.map(key => {
+    if (key.startsWith('upload:')) {
+      const up = uploadsById.get(key.slice(7));
+      return up ? { key, url: up.url, label: 'Uploaded image', kind: 'upload' } : null;
+    }
+    const p = productsById.get(key);
+    return p ? { key, url: p.image, label: p.title, kind: 'product' } : null;
+  }).filter(Boolean);
+  // Product images not in the media list yet — what "Add media from included products" pulls in.
+  const unusedProductMedia = products.filter(p => p.image && !selectedMediaIds.includes(p.productId));
+  const heroCandidate = mediaCandidates[0];
+  const heroImageUrl = heroCandidate?.url || '';
+  // Kept for the save payload / storefront widget's existing product-order logic —
+  // only meaningful when the hero is actually one of the included products.
+  const heroProductId = heroCandidate?.kind === 'product' ? heroCandidate.key : '';
+
+  // The shop's saved widget appearance, so the preview shows the same colours
+  // the storefront will. Re-fetched on focus so saving on the Customization
+  // page is reflected as soon as you come back here.
+  const [customizationMap, setCustomizationMap] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => getCustomization()
+      .then(res => { if (alive) setCustomizationMap(res.data.customization || null); })
+      .catch(() => {});
+    load();
+    window.addEventListener('focus', load);
+    return () => { alive = false; window.removeEventListener('focus', load); };
+  }, []);
+  const previewVars = customizationVars(customizationMap?.[bundleType]);
+
+  // "Generate with AI" — a quick starting point built from the bundle's own
+  // products rather than a real AI call (no generation API is wired up yet).
+  const generateTitleFromProducts = () => {
+    if (!products.length) return;
+    const names = products.map(p => p.title).filter(Boolean);
+    const gen = names.length === 1
+      ? names[0]
+      : names.length === 2
+        ? `${names[0]} & ${names[1]} Bundle`
+        : `${names[0]} + ${names.length - 1} More — Bundle Set`;
+    setBundleDisplayTitle(gen.slice(0, 255));
+  };
+  const generateDescriptionFromProducts = () => {
+    if (!products.length) return;
+    const items = products.map(p => `<li>${p.title}${p.quantity > 1 ? ` × ${p.quantity}` : ''}</li>`).join('');
+    setDescription(`<p>Get more value with this bundle, featuring:</p><ul>${items}</ul><p>Add it to your cart in one click and save.</p>`);
+  };
   const [variantsAllowed,  setVariantsAllowed]  = useState(false);
   const [variantSelector,  setVariantSelector]  = useState('dropdown');
   const [discountLabelText, setDiscountLabelText] = useState('BUNDLE');
@@ -1395,6 +1694,22 @@ export default function BundleForm() {
   const [endTime,          setEndTime]          = useState('');
   const [publishOnPos,     setPublishOnPos]     = useState(false);
 
+  // ── Prefill a numbered default name for a brand-new bundle ───────────────────
+  useEffect(() => {
+    if (isEditing) return;
+    getBundles()
+      .then(res => {
+        const existing = res.data.bundles || [];
+        const used = existing
+          .map(b => (b.name || '').match(/^Product Bundle #(\d+)$/))
+          .filter(Boolean)
+          .map(m => Number(m[1]));
+        const next = used.length ? Math.max(...used) + 1 : existing.length + 1;
+        setTitle(prev => prev || `Product Bundle #${next}`);
+      })
+      .catch(() => setTitle(prev => prev || 'Product Bundle #1'));
+  }, [isEditing]);
+
   // ── Load bundle on edit ──────────────────────────────────────────────────────
   useEffect(() => {
     if (!isEditing) return;
@@ -1404,16 +1719,20 @@ export default function BundleForm() {
         setTitle(b.name || b.title || '');
         setBundleType(b.bundleType || 'volume');
         setDiscountCode(b.discountCode || '');
+        setDescription(b.description || '');
         setIsActive(b.isActive !== false);
         setPresentation(b.cartPresentation || 'separate');
         setProducts(b.products || []);
-        setDiscountTiers(b.discountTiers?.length ? b.discountTiers : [{ ...EMPTY_TIER }]);
+        setDiscountTiers(b.discountTiers?.length ? b.discountTiers : DEFAULT_VOLUME_TIERS.map(t => ({ ...t })));
         if (b.bundleType === 'fixed' && b.discountTiers?.length) {
           setFixedDiscType(b.discountTiers[0].discountType || 'percentage');
           setFixedDiscValue(b.discountTiers[0].discountValue ?? 10);
         }
+        setDiscountScope(b.discountScope === 'specific' ? 'specific' : 'bundle');
+        setDiscountProductIds(b.discountProductIds || []);
         setBundleDisplayTitle(b.displayTitle || '');
-        setHeroProductId(b.heroProductId || '');
+        setCustomMedia((b.customMedia || []).map(m => ({ id: m.id, url: m.url })));
+        setSelectedMediaIds(b.mediaProductIds?.length ? b.mediaProductIds : (b.heroProductId ? [b.heroProductId] : []));
         setVariantsAllowed(b.variantsAllowed || false);
         setVariantSelector(b.variantSelector || 'dropdown');
         setDiscountLabelText(b.discountLabel || 'BUNDLE');
@@ -1454,6 +1773,7 @@ export default function BundleForm() {
       price:     variant ? parseFloat(variant.price) : 0,
       quantity:  1,
       image:     p.images?.[0]?.originalSrc || p.image?.src || '',
+      handle:    p.handle || '',
     };
   };
 
@@ -1477,10 +1797,17 @@ export default function BundleForm() {
 
   const addProduct    = p => {
     const shaped = shapeProduct(p);
-    if (!products.find(x => x.productId === shaped.productId))
+    if (!products.find(x => x.productId === shaped.productId)) {
       setProducts(prev => [...prev, shaped]);
+      // A product added to the bundle brings its image into the bundle's media.
+      if (shaped.image) setSelectedMediaIds(prev => prev.includes(shaped.productId) ? prev : [...prev, shaped.productId]);
+    }
   };
-  const removeProduct = pid     => setProducts(prev => prev.filter(p => p.productId !== pid));
+  const removeProduct = pid => {
+    setProducts(prev => prev.filter(p => p.productId !== pid));
+    setSelectedMediaIds(prev => prev.filter(k => k !== pid));
+    setCheckedMedia(prev => prev.filter(k => k !== pid));
+  };
   const updateProdQty = (pid, q) => setProducts(prev => prev.map(p => p.productId === pid ? { ...p, quantity: Math.max(1, Number(q)) } : p));
 
   // ── BOGO product picker ──────────────────────────────────────────────────────
@@ -1529,17 +1856,22 @@ export default function BundleForm() {
         quantity:          (last?.quantity || 2) + 1,
         discountType:      'percentage',
         discountValue:     Math.min((last?.discountValue || 10) + 10, 60),
-        tierTitle: '', tierLabel: '', tierTag: '', badge: '',
+        tierTitle: 'Buy {quantity}', tierLabel: '', tierTag: '', badge: '',
         selectedByDefault: false, allowExtra: false,
       },
     ]);
   };
   const removeTier = i => setDiscountTiers(prev => prev.filter((_, idx) => idx !== i));
   const updateTier = (i, f, v) => setDiscountTiers(prev => {
-    const u = [...prev];
     const numFields  = ['quantity', 'discountValue'];
     const boolFields = ['selectedByDefault', 'allowExtra'];
-    u[i] = { ...u[i], [f]: numFields.includes(f) ? Number(v) : boolFields.includes(f) ? Boolean(v) : v };
+    const val = numFields.includes(f) ? Number(v) : boolFields.includes(f) ? Boolean(v) : v;
+    // "Selected by default" behaves like a radio — only one option can be pre-selected.
+    if (f === 'selectedByDefault' && val) {
+      return prev.map((t, idx) => ({ ...t, selectedByDefault: idx === i }));
+    }
+    const u = [...prev];
+    u[i] = { ...u[i], [f]: val };
     return u;
   });
 
@@ -1551,6 +1883,7 @@ export default function BundleForm() {
     try {
       const payload = {
         title, name: title, bundleType,
+        description: description.trim(),
         discountCode: discountCode.trim(),
         isActive,
         cartPresentation: presentation,
@@ -1563,9 +1896,17 @@ export default function BundleForm() {
               discountTiers: bundleType === 'fixed'
                 ? [{ quantity: 1, discountType: fixedDiscType, discountValue: fixedDiscType === 'none' ? 0 : fixedDiscValue }]
                 : discountTiers,
+              ...(bundleType === 'fixed'
+                ? {
+                    discountScope,
+                    discountProductIds: discountScope === 'specific' ? discountProductIds : [],
+                  }
+                : {}),
               products,
               displayTitle: bundleDisplayTitle.trim(),
               heroProductId,
+              mediaProductIds: selectedMediaIds,
+              customMedia,
               variantsAllowed, variantSelector,
               discountLabel: discountLabelText.trim() || 'BUNDLE',
               showPricePerItem, hideCompareAtPrice: hideCompareAt,
@@ -1883,15 +2224,56 @@ export default function BundleForm() {
                   </div>
                 )}
               </div>
+
+              <div className="disc-app__divider" />
+
+              <button type="button" className="disc-app__hd" onClick={() => setDiscAppOpen(o => !o)}>
+                <span className="disc-app__hd-title">Discount application</span>
+                <IconChevron up={discAppOpen} />
+              </button>
+
+              {discAppOpen && (
+                <div className="disc-app__body">
+                  <label className="disc-app__radio">
+                    <input
+                      type="radio" name="disc_scope"
+                      checked={discountScope === 'bundle'}
+                      onChange={() => setDiscountScope('bundle')}
+                    />
+                    Apply discount to the entire bundle
+                  </label>
+                  <label className="disc-app__radio">
+                    <input
+                      type="radio" name="disc_scope"
+                      checked={discountScope === 'specific'}
+                      onChange={() => setDiscountScope('specific')}
+                    />
+                    Apply discount to specific products only
+                  </label>
+
+                  {discountScope === 'specific' && (
+                    products.length > 0 ? (
+                      <div className="disc-app__products">
+                        {products.map(p => (
+                          <label key={p.productId} className="disc-app__product-row">
+                            <input
+                              type="checkbox" className="bf-checkbox"
+                              checked={discountProductIds.includes(p.productId)}
+                              onChange={() => toggleDiscountProduct(p.productId)}
+                            />
+                            <ProductThumb image={p.image} size="sm" />
+                            <span className="fp-prod-row__name">{p.title}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="bf-help">Add products to this bundle first, then choose which ones the discount applies to.</p>
+                    )
+                  )}
+                </div>
+              )}
             </div>
           </div>
-
-          {/* Discount application */}
-          <Accordion title="Discount application">
-            <div className="accordion__body-inner">
-              <p className="bf-help">Configure how the discount is applied at checkout for this fixed bundle.</p>
-            </div>
-          </Accordion>
 
           {/* Details */}
           <div className="bf-card">
@@ -1921,64 +2303,143 @@ export default function BundleForm() {
 
           {/* Product title and media */}
           <Accordion title="Product title and media">
-            <div className="accordion__body-inner">
-              <p className="bf-help bf-help--mb12">Customize the product title and media shown to customers.</p>
+            <div className="accordion__body-inner ptm">
 
-              <div className="bf-form-row">
-                <label className="bf-label">Customer-facing title <span className="bf-label-opt">(optional)</span></label>
-                <div className="bf-input-counted">
+              <div className="ptm-field">
+                <div className="ptm-field-head">
+                  <label className="bf-label" style={{ margin: 0 }}>Title</label>
+                  <button
+                    type="button" className="ptm-ai-link"
+                    disabled={!products.length}
+                    onClick={generateTitleFromProducts}
+                  >
+                    <IconSparkle /> Generate with AI
+                  </button>
+                </div>
+                <div className="ptm-title-input">
                   <input
                     value={bundleDisplayTitle} maxLength={255}
                     onChange={e => setBundleDisplayTitle(e.target.value)}
                     placeholder={title || 'e.g. Complete Skincare Set'}
                     className="bf-input"
                   />
-                  <span className="bf-input-count">{bundleDisplayTitle.length}/255</span>
+                  <span className="ptm-title-count">{bundleDisplayTitle.length}/255</span>
                 </div>
-                <p className="bf-help">Shown to customers on the storefront. Leave blank to use "{title || 'the bundle name'}".</p>
+                <p className="bf-help">What shoppers see in the bundle widget. Leave blank to use "{title || 'the bundle name'}".</p>
               </div>
 
-              <div className="bf-form-row">
-                <label className="bf-label">Featured image</label>
-                <p className="bf-help bf-help--mb12">Choose which product's image represents this bundle in the widget preview.</p>
-                {products.length === 0 ? (
-                  <p className="bf-help">Add products above to choose a featured image.</p>
-                ) : (
-                  <div className="fp-hero-picker">
-                    {products.map(p => {
-                      const isSel = heroProductId ? heroProductId === p.productId : p === products[0];
-                      return (
+              <div className="ptm-field">
+                <div className="ptm-field-head">
+                  <label className="bf-label" style={{ margin: 0 }}>Description</label>
+                  <button
+                    type="button" className="ptm-ai-link"
+                    disabled={!products.length}
+                    onClick={generateDescriptionFromProducts}
+                  >
+                    <IconSparkle /> Generate with AI
+                  </button>
+                </div>
+                <RichText
+                  value={description}
+                  onChange={setDescription}
+                  placeholder="Describe the bundle for your customers…"
+                />
+              </div>
+
+              <div className="ptm-field">
+                <div className="ptm-media-head">
+                  {checkedMedia.length > 0 ? (
+                    <>
+                      <label className="ptm-media-head__sel">
+                        <input
+                          type="checkbox" className="bf-checkbox"
+                          checked={checkedMedia.length === mediaCandidates.length}
+                          onChange={e => setCheckedMedia(e.target.checked ? mediaCandidates.map(c => c.key) : [])}
+                        />
+                        {checkedMedia.length} media selected
+                      </label>
+                      <button type="button" className="bf-btn--link bf-btn--link-blue" onClick={deleteCheckedMedia}>
+                        Delete media
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <label className="bf-label" style={{ margin: 0 }}>Media</label>
+                      {unusedProductMedia.length > 0 && (
                         <button
-                          key={p.productId}
                           type="button"
-                          className={`fp-hero-picker__item${isSel ? ' fp-hero-picker__item--sel' : ''}`}
-                          onClick={() => setHeroProductId(p.productId)}
-                          title={p.title}
+                          className="bf-btn--link bf-btn--link-blue"
+                          onClick={() => setSelectedMediaIds(prev => [...prev, ...unusedProductMedia.map(p => p.productId)])}
                         >
-                          {p.image
-                            ? <img src={p.image} alt={p.title} />
-                            : <span className="bf-thumb-emoji bf-thumb-emoji--sm">📦</span>}
-                          {isSel && <span className="fp-hero-picker__check">✓</span>}
+                          Add media from included products
                         </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          </Accordion>
-
-          {/* Publish on POS */}
-          <Accordion title={<>Publish on POS (Physical store) <span className="bf-badge-beta">Beta</span></>}>
-            <div className="accordion__body-inner">
-              <label className="bf-checkbox-label">
-                <input type="checkbox" checked={publishOnPos}
-                  onChange={e => setPublishOnPos(e.target.checked)} className="bf-checkbox" />
-                <div>
-                  <div className="bf-checkbox-title">Show bundle on Point of Sale</div>
-                  <div className="bf-help bf-help--mt3">Enable this bundle for in-store POS purchases.</div>
+                      )}
+                    </>
+                  )}
                 </div>
-              </label>
+
+                <input
+                  ref={fileInputRef} type="file" accept="image/*" multiple
+                  style={{ display: 'none' }} onChange={handleFilesSelected}
+                />
+
+                {mediaCandidates.length === 0 ? (
+                  <button type="button" className="ptm-dropzone--empty" onClick={() => fileInputRef.current?.click()}>
+                    <span className="bf-thumb-emoji">🖼️</span>
+                    <p className="bf-help" style={{ margin: '6px 0 0' }}>
+                      Add products to this bundle, or click to upload an image for it.
+                    </p>
+                  </button>
+                ) : (() => {
+                  const restCandidates = mediaCandidates.filter(c => c.key !== heroCandidate?.key);
+                  const tile = (c, isHero) => {
+                    const checked = checkedMedia.includes(c.key);
+                    return (
+                      <label
+                        key={c.key}
+                        className={`ptm-grid-item${isHero ? ' ptm-grid-item--lg' : ''}${checked ? ' ptm-grid-item--sel' : ''}`}
+                        title={c.label}
+                      >
+                        <input
+                          type="checkbox" className="ptm-grid-check"
+                          checked={checked}
+                          onChange={() => toggleMediaChecked(c.key)}
+                        />
+                        {c.url
+                          ? <img src={c.url} alt={c.label} />
+                          : <span className="bf-thumb-emoji">📦</span>}
+                      </label>
+                    );
+                  };
+                  // Two thumbnail rows sit alongside the hero. Once those slots are
+                  // full, "Add Images" drops to its own row below rather than
+                  // starting a 3rd row that would overhang the hero.
+                  const thumbsFull = restCandidates.length >= thumbCols * 2;
+                  const addBtn = (
+                    <button type="button" className="ptm-grid-add" onClick={() => fileInputRef.current?.click()}>
+                      <span className="ptm-grid-add__icon"><IconPlus /></span>
+                      Add Images
+                    </button>
+                  );
+                  return (
+                    <div className="ptm-grid-wrap" ref={mediaWrapRef}>
+                      <div className="ptm-grid">
+                        {tile(heroCandidate, true)}
+                        <div className="ptm-grid-thumbs">
+                          {restCandidates.map(c => tile(c, false))}
+                          {!thumbsFull && addBtn}
+                        </div>
+                      </div>
+                      {thumbsFull && <div className="ptm-grid-add-row">{addBtn}</div>}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="ptm-note">
+                This title, description and image only affect how the bundle looks in the storefront
+                widget — they don't change the underlying products in your Shopify catalog.
+              </div>
             </div>
           </Accordion>
 
@@ -2007,12 +2468,99 @@ export default function BundleForm() {
           </Accordion>
 
           {/* Advanced settings */}
-          <Accordion title="Advanced settings">
-            <div className="accordion__body-inner">
-              <label className="bf-label">Discount code <span className="bf-label-opt">(optional)</span></label>
-              <input value={discountCode} onChange={e => setDiscountCode(e.target.value)}
-                placeholder="e.g. BUNDLE10" className="bf-input" />
-              <p className="bf-help">Create a code in Shopify Admin → Discounts. It will be auto-applied at checkout.</p>
+          <Accordion title="Advanced settings" defaultOpen>
+            <div className="accordion__body-inner adv-panels">
+
+              <AdvPanel title="Variants">
+                <div className="adv-panel__sub-title">Variant selector</div>
+                <p className="bf-help bf-help--mb12">Select the type of variant selector shown to customers in the bundle.</p>
+                <div className="adv-info-row">
+                  <IconInfo />
+                  <span className="adv-info-row__txt">Changes to the variant selector type will apply to all bundles in your store.</span>
+                </div>
+                <div className="applies-radios">
+                  {[{ v: 'dropdown', l: 'Dropdown' }, { v: 'swatches', l: 'Swatches' }].map(opt => (
+                    <label key={opt.v} className="applies-radio-lbl">
+                      <input
+                        type="radio" name="fx_variant_sel" value={opt.v}
+                        checked={variantsAllowed && variantSelector === opt.v}
+                        onChange={() => { setVariantSelector(opt.v); setVariantsAllowed(true); }}
+                      />
+                      {opt.l}
+                    </label>
+                  ))}
+                </div>
+              </AdvPanel>
+
+              <AdvPanel title="Discount label">
+                <div className="adv-prefix-input">
+                  <span className="adv-prefix-input__px">Label:</span>
+                  <input
+                    value={discountLabelText}
+                    onChange={e => setDiscountLabelText(e.target.value)}
+                    placeholder="BUNDLE"
+                    className="bf-input"
+                  />
+                </div>
+              </AdvPanel>
+
+              <AdvPanel title="Active dates">
+                <div className="adv-dates-grid">
+                  <div>
+                    <label className="bf-label--sm">Start Date</label>
+                    <div className="adv-date-wrap">
+                      <span className="adv-date-wrap__icon">📅</span>
+                      <input type="date" value={startDate}
+                        onChange={e => setStartDate(e.target.value)}
+                        className="bf-input adv-date-input" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="bf-label--sm">Start Time ({localTimeZone})</label>
+                    <div className="adv-date-wrap">
+                      <span className="adv-date-wrap__icon">🕐</span>
+                      <input type="time" value={startTime}
+                        onChange={e => setStartTime(e.target.value)}
+                        className="bf-input adv-date-input" />
+                    </div>
+                  </div>
+                </div>
+
+                <label className="bf-checkbox-label adv-end-toggle">
+                  <input type="checkbox" checked={hasEndTime}
+                    onChange={e => setHasEndTime(e.target.checked)} className="bf-checkbox" />
+                  <div>
+                    <span className="bf-checkbox-title">Set end time</span>
+                    <div className="bf-help bf-help--mt3">
+                      By setting the end time the bundle will automatically be drafted after the end time.
+                    </div>
+                  </div>
+                </label>
+
+                {hasEndTime && (
+                  <div className="adv-dates-grid adv-dates-grid--mt">
+                    <div>
+                      <label className="bf-label--sm">End Date</label>
+                      <div className="adv-date-wrap">
+                        <span className="adv-date-wrap__icon">📅</span>
+                        <input type="date" value={endDate} min={startDate || undefined}
+                          onChange={e => setEndDate(e.target.value)}
+                          className="bf-input adv-date-input" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="bf-label--sm">End Time ({localTimeZone})</label>
+                      <div className="adv-date-wrap">
+                        <span className="adv-date-wrap__icon">🕐</span>
+                        <input type="time" value={endTime}
+                          onChange={e => setEndTime(e.target.value)}
+                          className="bf-input adv-date-input" />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </AdvPanel>
+
             </div>
           </Accordion>
 
@@ -2039,7 +2587,7 @@ export default function BundleForm() {
           bundleId={id} isEditing={isEditing} currency={currency}
           currentTitle={bundleDisplayTitle || title}
           currentDiscountType={fixedDiscType} currentDiscountValue={fixedDiscValue}
-          bundleType="fixed"
+          bundleType="fixed" previewVars={previewVars}
           preview={
             <FixedBundlePreview
               products={products}
@@ -2047,7 +2595,11 @@ export default function BundleForm() {
               discType={fixedDiscType}
               discValue={fixedDiscValue}
               name={bundleDisplayTitle || title}
-              heroProductId={heroProductId}
+              heroImageUrl={heroImageUrl}
+              discountScope={discountScope}
+              discountProductIds={discountProductIds}
+              variantsAllowed={variantsAllowed}
+              variantSelector={variantSelector}
             />
           }
         />
@@ -2129,6 +2681,7 @@ export default function BundleForm() {
                   currency={currency}
                   canRemove={discountTiers.length > 1}
                   isLast={i === discountTiers.length - 1}
+                  defaultOpen={i === 0}
                   onChange={(f, v) => updateTier(i, f, v)}
                   onRemove={() => removeTier(i)}
                 />
@@ -2349,7 +2902,7 @@ export default function BundleForm() {
           bundleId={id} isEditing={isEditing} currency={currency}
           currentTitle={bundleDisplayTitle || title}
           currentDiscountType={discountTiers[0]?.discountType} currentDiscountValue={discountTiers[0]?.discountValue}
-          bundleType={bundleType}
+          bundleType={bundleType} previewVars={previewVars}
           preview={
             discountTiers.length > 0 ? (
               <BundlePreview

@@ -23,19 +23,34 @@ async function deletePriceRule(shop, accessToken, priceRuleId) {
 }
 
 // Create one Shopify price rule + discount code for a single discount tier.
+// Scoped to the bundle's own products (`entitled_product_ids`) so the code never
+// discounts unrelated items in the customer's cart. For fixed bundles with
+// `discountScope: 'specific'`, it narrows further to just `discountProductIds`
+// ("Apply discount to specific products only" in the admin).
 // Returns { priceRuleId, discountCode } or null on failure.
-async function createDiscountForTier(shop, accessToken, bundleId, tier, tierIndex) {
+async function createDiscountForTier(shop, accessToken, bundle, tier, tierIndex) {
   const value = tier.discountType === 'percentage'
     ? `-${tier.discountValue}.0`
     : `-${tier.discountValue}.0`;
 
+  const allProductIds = (bundle.products || [])
+    .map((p) => parseInt(p.productId, 10))
+    .filter(Boolean);
+  const targetProductIds = (bundle.bundleType === 'fixed'
+    && bundle.discountScope === 'specific'
+    && bundle.discountProductIds?.length)
+    ? bundle.discountProductIds.map((id) => parseInt(id, 10)).filter(Boolean)
+    : allProductIds;
+
   const priceRulePayload = {
-    title: `BundleBoost-${bundleId}-T${tierIndex}`,
+    title: `BundleBoost-${bundle._id}-T${tierIndex}`,
     value_type: tier.discountType === 'percentage' ? 'percentage' : 'fixed_amount',
     value,
     customer_selection: 'all',
     target_type: 'line_item',
-    target_selection: 'all',
+    ...(targetProductIds.length
+      ? { target_selection: 'entitled', entitled_product_ids: targetProductIds }
+      : { target_selection: 'all' }),
     allocation_method: 'across',
     starts_at: new Date(0).toISOString(), // epoch = always active
     prerequisite_quantity_range: { greater_than_or_equal_to: tier.quantity },
@@ -50,7 +65,7 @@ async function createDiscountForTier(shop, accessToken, bundleId, tier, tierInde
     const priceRuleId = ruleRes.data.price_rule.id;
 
     // Code: BB-<first8ofBundleId>-T<index>  (max 255 chars, all caps)
-    const code = `BB-${bundleId.toString().slice(0, 8).toUpperCase()}-T${tierIndex}`;
+    const code = `BB-${bundle._id.toString().slice(0, 8).toUpperCase()}-T${tierIndex}`;
 
     await axios.post(
       `https://${shop}/admin/api/${API_VERSION}/price_rules/${priceRuleId}/discount_codes.json`,
@@ -133,7 +148,7 @@ async function syncBundleDiscounts(shop, accessToken, bundle) {
 
   const tiers = bundle.discountTiers || [];
   const results = await Promise.all(
-    tiers.map((tier, i) => createDiscountForTier(shop, accessToken, bundle._id, tier, i))
+    tiers.map((tier, i) => createDiscountForTier(shop, accessToken, bundle, tier, i))
   );
 
   return results

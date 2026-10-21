@@ -16,6 +16,14 @@ export const deleteBundle = (id) => API.delete(`/api/bundles/${id}`);
 export const searchProducts  = (query) => API.get('/api/bundles/products', { params: { query } });
 export const getAnalytics   = (days = 30) => API.get('/api/analytics/summary', { params: { days } });
 
+// Widget appearance settings, keyed by bundle type — the live preview reads the
+// same values the storefront widget does.
+export const getCustomization = () => API.get('/api/shop/customization');
+
+// Whether the storefront widget has actually rendered yet (i.e. the merchant
+// turned the theme app embed on) plus a deep link to the theme editor.
+export const getSetupStatus = () => API.get('/api/shop/setup-status');
+
 export const getAbTest   = (bundleId) => API.get(`/api/bundles/${bundleId}/ab-test`);
 export const startAbTest = (bundleId, data) => API.post(`/api/bundles/${bundleId}/ab-test`, data);
 export const stopAbTest  = (bundleId, applyWinner) => API.post(`/api/bundles/${bundleId}/ab-test/stop`, { applyWinner });

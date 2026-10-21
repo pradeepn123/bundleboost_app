@@ -1,23 +1,50 @@
+const mongoose = require('mongoose');
 const express = require('express');
 const Analytics = require('../models/Analytics');
 const Bundle = require('../models/Bundle');
 const verifySession = require('../middleware/verifySession');
+const { isValidShopDomain } = require('../utils/shopDomain');
 
 const router = express.Router();
 
+// Events the storefront widget is allowed to report. `purchase` is deliberately
+// excluded: it carries revenue, so it may only be created by the HMAC-verified
+// orders/paid webhook. Accepting it here let anyone POST fake revenue for any
+// shop and inflate the merchant's reported numbers.
+const PUBLIC_EVENTS = ['widget_view', 'add_to_cart', 'tier_select'];
+
 // Public — track events from storefront widget
 router.post('/track', async (req, res) => {
-  const { shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved, variant } = req.body;
-  if (!shop || !event) return res.status(400).json({ success: false });
+  const { shop, bundleId, bundleTitle, event, quantity, discountSaved, variant } = req.body;
+
+  if (!isValidShopDomain(shop) || !PUBLIC_EVENTS.includes(event)) {
+    return res.status(400).json({ success: false });
+  }
 
   try {
-    await Analytics.create({ shop, bundleId, bundleTitle, event, quantity, revenue, discountSaved, variant });
-
-    if (event === 'purchase' && bundleId) {
-      await Bundle.findByIdAndUpdate(bundleId, {
-        $inc: { totalSales: quantity || 1, totalRevenue: revenue || 0 },
-      });
+    // Only record against a bundle that really belongs to this shop, so one
+    // store's traffic can't be written onto another's reports.
+    let verifiedBundleId;
+    if (bundleId && mongoose.isValidObjectId(bundleId)) {
+      const owned = await Bundle.exists({ _id: bundleId, shopDomain: shop });
+      if (!owned) return res.status(400).json({ success: false });
+      verifiedBundleId = bundleId;
     }
+
+    const num = (v, max) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0;
+    };
+
+    await Analytics.create({
+      shop,
+      bundleId: verifiedBundleId,
+      bundleTitle: typeof bundleTitle === 'string' ? bundleTitle.slice(0, 200) : undefined,
+      event,
+      quantity: num(quantity, 1000),
+      discountSaved: num(discountSaved, 1e6),
+      variant: (variant === 'A' || variant === 'B') ? variant : undefined,
+    });
 
     res.json({ success: true });
   } catch (err) {

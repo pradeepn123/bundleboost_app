@@ -3,13 +3,14 @@ const crypto  = require("crypto");
 const axios   = require("axios");
 const Shop    = require("../models/Shop");
 const Nonce   = require("../models/Nonce");
+const { isValidShopDomain } = require("../utils/shopDomain");
 
 const router = express.Router();
 
 // Step 1 — redirect merchant to Shopify OAuth consent screen
 router.get("/", async (req, res) => {
   const shop = req.query.shop;
-  if (!shop) return res.status(400).send("Missing shop parameter");
+  if (!isValidShopDomain(shop)) return res.status(400).send("Invalid shop parameter");
 
   const nonce = crypto.randomBytes(16).toString("hex");
 
@@ -55,8 +56,8 @@ router.get("/", async (req, res) => {
 router.get("/callback", async (req, res) => {
   const { shop, code, state, hmac } = req.query;
 
-  if (!shop || !code || !state) {
-    return res.status(400).send("Missing required parameters");
+  if (!isValidShopDomain(shop) || !code || !state) {
+    return res.status(400).send("Invalid or missing required parameters");
   }
 
   // Validate nonce from DB
@@ -87,7 +88,9 @@ router.get("/callback", async (req, res) => {
     .update(message)
     .digest("hex");
 
-  if (digest !== hmac) {
+  const digestBuf = Buffer.from(digest, 'utf8');
+  const hmacBuf   = Buffer.from(String(hmac || ''), 'utf8');
+  if (digestBuf.length !== hmacBuf.length || !crypto.timingSafeEqual(digestBuf, hmacBuf)) {
     console.error('[Auth] HMAC validation failed for', shop);
     return res.status(403).send("HMAC validation failed");
   }

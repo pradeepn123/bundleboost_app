@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "cd server && npm run dev",
     "build": "cd client && npm install && CI=false npm run build",
-    "start": "cd server && npm install && node index.js"
+    "start": "cd server && npm install && node index.js",
+    "test": "cd server && npm test"
   }
 }

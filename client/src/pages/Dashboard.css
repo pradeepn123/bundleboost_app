@@ -789,3 +789,30 @@
   border-radius: 20px;
   /* color + background set inline (dynamic per bundle type) */
 }
+
+/* ── Widget-not-live alert ───────────────────────────────────────────────── */
+/* Shown when bundles are active but the storefront widget has never reported a
+   view — i.e. the theme app embed is still off and shoppers see nothing. */
+.db-alert {
+  display: flex; align-items: flex-start; gap: 14px;
+  background: #fff8e1; border: 1px solid #f0c36d; border-radius: 12px;
+  padding: 16px 18px; margin-bottom: 20px;
+}
+.db-alert__icon  { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+.db-alert__body  { flex: 1; min-width: 0; }
+.db-alert__title { font-size: 14px; font-weight: 700; color: #5c4300; margin-bottom: 4px; }
+.db-alert__text  { font-size: 13px; color: #6b5200; line-height: 1.55; margin: 0; }
+.db-alert__btn {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
+  background: #202223; color: #fff; border: none; border-radius: 8px;
+  padding: 9px 16px; font-size: 13px; font-weight: 600;
+  cursor: pointer; font-family: inherit; white-space: nowrap;
+  transition: background .15s;
+}
+.db-alert__btn:hover:not(:disabled) { background: #1a1a1a; }
+.db-alert__btn:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (max-width: 700px) {
+  .db-alert { flex-wrap: wrap; }
+  .db-alert__btn { width: 100%; justify-content: center; }
+}

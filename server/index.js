@@ -14,8 +14,18 @@ const analyticsRoutes = require("./routes/analytics");
 const billingRoutes = require("./routes/billing");
 const shopRoutes = require("./routes/shop");
 const Shop = require("./models/Shop");
+const { isValidShopDomain } = require("./utils/shopDomain");
+const rateLimit = require("./middleware/rateLimit");
+const log = require("./utils/logger");
+const {
+  requestId, apiNotFound, errorHandler, installProcessGuards,
+} = require("./middleware/errorHandler");
+
+// Must be installed before anything else can throw.
+installProcessGuards();
 
 const app = express();
+app.use(requestId);
 app.set("trust proxy", 1); // required for Railway/Render — enables correct IP and HTTPS detection
 const PORT = process.env.PORT || 3001;
 const CLIENT_BUILD = path.join(__dirname, "../client/build");
@@ -25,9 +35,13 @@ app.use("/webhooks", express.raw({ type: "application/json" }), webhookRoutes);
 
 app.use(express.json());
 
-// Widget API + Analytics tracking — called from Shopify storefronts, allow any origin
-app.use("/api/widget", cors({ origin: "*" }), widgetRoutes);
-app.use("/api/analytics", cors({ origin: "*" }), analyticsRoutes);
+// Widget API + Analytics tracking — called from Shopify storefronts, allow any
+// origin. These are unauthenticated and hit the database on every request, so
+// they're rate limited per IP to keep a script from running up the DB bill.
+// A busy product page fires a handful of calls per visitor, so these ceilings
+// are far above real traffic while still capping abuse.
+app.use("/api/widget", cors({ origin: "*" }), rateLimit({ max: 120, keyPrefix: 'widget' }), widgetRoutes);
+app.use("/api/analytics", cors({ origin: "*" }), rateLimit({ max: 240, keyPrefix: 'analytics' }), analyticsRoutes);
 app.use("/widget", cors({ origin: "*" }), express.static(path.join(__dirname, "../widget")));
 
 // Session + CORS must come before all admin/billing routes
@@ -73,19 +87,21 @@ app.use('/static', express.static(path.join(CLIENT_BUILD, 'static'), { maxAge: '
 // Check the DB — redirect to OAuth if not installed, else serve the React app.
 app.get("/", async (req, res) => {
   const shop = req.query.shop;
-  if (!shop) {
-    const defaultShop = 'whispo-demo.myshopify.com';
-    const directUrl   = `${process.env.APP_URL}/?shop=${defaultShop}`;
-    const adminUrl    = `https://${defaultShop}/admin/apps`;
-    return res.send(`<!DOCTYPE html>
-<html><head><title>BundleBoost</title></head>
-<body style="font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;background:#f6f6f7;text-align:center;gap:12px">
+  // No shop (or a bogus one): show a neutral landing page with an install form.
+  // This used to hard-code a single dev store, which every merchant who reached
+  // the app URL directly would have been pointed at.
+  if (!isValidShopDomain(shop)) {
+    return res.status(shop ? 400 : 200).send(`<!DOCTYPE html>
+<html><head><title>BundleBoost</title><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;background:#f6f6f7;text-align:center;gap:12px;padding:20px">
   <p style="font-size:17px;font-weight:700;color:#202223">Open BundleBoost from your Shopify admin</p>
-  <p style="color:#6d7175;font-size:13px;max-width:400px">This app must be launched from inside the Shopify admin panel.</p>
-  <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap;justify-content:center">
-    <a href="${adminUrl}" style="background:#008060;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600">Open Shopify Admin →</a>
-    <a href="${directUrl}" style="background:#fff;color:#202223;border:1px solid #c9cccf;padding:10px 20px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600">Open directly (dev)</a>
-  </div>
+  <p style="color:#6d7175;font-size:13px;max-width:420px">This app runs inside the Shopify admin. Enter your store domain to install or open it.</p>
+  <form action="/auth" method="get" style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;justify-content:center">
+    <input name="shop" required placeholder="your-store.myshopify.com"
+      pattern="[a-zA-Z0-9][a-zA-Z0-9-]*\\.myshopify\\.com"
+      style="padding:10px 12px;border:1px solid #c9cccf;border-radius:6px;font-size:14px;min-width:260px" />
+    <button type="submit" style="background:#008060;color:#fff;padding:10px 20px;border:none;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer">Install →</button>
+  </form>
 </body></html>`);
   }
   try {
@@ -114,18 +130,24 @@ app.get("/", async (req, res) => {
   }
 });
 
+// Unmatched API/webhook paths get a JSON 404 rather than the React shell.
+app.use(apiNotFound);
+
 // All other routes serve the React app (client-side routing)
 app.use((_, res) => {
   res.set('Cache-Control', 'no-store').sendFile(path.join(CLIENT_BUILD, "index.html"));
 });
 
+// Must be registered last — Express only treats 4-arg middleware as the error handler.
+app.use(errorHandler);
+
 mongoose
   .connect(process.env.MONGODB_URI)
   .then(() => {
-    console.log("MongoDB connected");
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+    log.info("MongoDB connected");
+    app.listen(PORT, () => log.info("Server started", { port: PORT, env: process.env.NODE_ENV || "development" }));
   })
   .catch((err) => {
-    console.error("MongoDB connection error:", err);
+    log.error("MongoDB connection failed — exiting", { err });
     process.exit(1);
   });

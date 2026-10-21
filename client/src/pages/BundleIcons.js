@@ -71,3 +71,24 @@ export const IconBox = () => (
     <line x1="12" y1="22.08" x2="12" y2="12"/>
   </svg>
 );
+
+export const IconUndo = () => (
+  <svg width="16" height="16" viewBox="0 0 18 18">
+    <polygon className="ql-stroke" points="6 10 4 12 2 10 6 10"/>
+    <path className="ql-stroke" d="M8.09,13.91A4.6,4.6,0,0,0,9,14,5,5,0,1,0,4,9"/>
+  </svg>
+);
+
+export const IconRedo = () => (
+  <svg width="16" height="16" viewBox="0 0 18 18">
+    <polygon className="ql-stroke" points="12 10 14 12 16 10 12 10"/>
+    <path className="ql-stroke" d="M9.91,13.91A4.6,4.6,0,0,1,9,14,5,5,0,1,1,14,9"/>
+  </svg>
+);
+
+export const IconSparkle = () => (
+  <svg width="13" height="13" viewBox="0 0 20 20" fill="currentColor">
+    <path d="M8.5 2a.6.6 0 01.58.44l1.02 3.6a3.6 3.6 0 002.47 2.47l3.6 1.02a.6.6 0 010 1.16l-3.6 1.02a3.6 3.6 0 00-2.47 2.47l-1.02 3.6a.6.6 0 01-1.16 0l-1.02-3.6a3.6 3.6 0 00-2.47-2.47l-3.6-1.02a.6.6 0 010-1.16l3.6-1.02a3.6 3.6 0 002.47-2.47l1.02-3.6A.6.6 0 018.5 2z"/>
+    <path d="M15.8 12.3a.45.45 0 01.44.33l.4 1.4a1.6 1.6 0 001.1 1.1l1.4.4a.45.45 0 010 .87l-1.4.4a1.6 1.6 0 00-1.1 1.1l-.4 1.4a.45.45 0 01-.87 0l-.4-1.4a1.6 1.6 0 00-1.1-1.1l-1.4-.4a.45.45 0 010-.87l1.4-.4a1.6 1.6 0 001.1-1.1l.4-1.4a.45.45 0 01.43-.33z"/>
+  </svg>
+);

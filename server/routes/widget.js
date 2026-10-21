@@ -54,8 +54,11 @@ router.get('/bundles', async (req, res) => {
       ],
     };
 
-    // Try to find bundles for this specific product first,
-    // fall back to all active bundles if none match (products array may be empty)
+    // Only return bundles that genuinely include this product — no fallback to
+    // "any active bundle." That fallback used to exist as a safety net for bundles
+    // with an empty `products` array, but now that products are always synced
+    // correctly (including BOGO, via triggerProducts), showing an unrelated bundle
+    // on a product page it has nothing to do with is just wrong, not a safety net.
     let bundles = [];
     if (productId) {
       bundles = await Bundle.find({
@@ -64,9 +67,6 @@ router.get('/bundles', async (req, res) => {
         'products.productId': productId,
         ...dateFilter,
       }).sort({ createdAt: -1 });
-    }
-    if (!bundles.length) {
-      bundles = await Bundle.find({ shopDomain: shop, isActive: true, ...dateFilter }).sort({ createdAt: -1 });
     }
 
     // Running A/B tests for these bundles, keyed by bundleId — the storefront
@@ -86,6 +86,7 @@ router.get('/bundles', async (req, res) => {
       price:      p.price,
       quantity:   p.quantity || 1,
       image:      p.image || '',
+      handle:     p.handle || '',
     });
 
     const shaped = await Promise.all(bundles.map(async (b) => {
@@ -100,12 +101,22 @@ router.get('/bundles', async (req, res) => {
         }));
       }
 
+      // When the merchant's chosen "hero" image is a locally-uploaded image
+      // (not one of the bundle's own products), there's nothing in `products`
+      // for the widget to show it next to — send its URL directly so the
+      // widget can render it as a banner instead.
+      const heroKey = (b.mediaProductIds || [])[0] || '';
+      const heroUpload = heroKey.startsWith('upload:')
+        ? (b.customMedia || []).find((m) => `upload:${m.id}` === heroKey)
+        : null;
+
       return {
         _id: b._id,
         name: b.displayTitle || b.name,
         title: b.displayTitle || b.name,
         bundleType: b.bundleType,
         heroProductId: b.heroProductId || '',
+        heroImageUrl: heroUpload?.url || '',
         discountCode: b.discountCode || null,
         priceRules: (b.priceRules || []).map((r) => ({
           tierIndex: r.tierIndex,
@@ -116,6 +127,9 @@ router.get('/bundles', async (req, res) => {
           : (b.discountTiers?.length
             ? b.discountTiers
             : [{ quantity: 2, discountType: 'percentage', discountValue: 10 }]),
+        // Fixed bundle: which products the discount applies to ("Discount application")
+        discountScope:      b.discountScope || 'bundle',
+        discountProductIds: b.discountProductIds || [],
         products,
         // Advanced settings
         variantsAllowed:     b.variantsAllowed || false,

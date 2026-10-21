@@ -1,5 +1,5 @@
 name = "BundleBoost"
-client_id = "57fbd23c3506b88ad2fa03de4ac7875c"
+client_id = "85ef35da217e4101d0c614170814c011"
 application_url = "https://bundleboost-app.onrender.com"
 embedded = true
 
@@ -19,13 +19,35 @@ redirect_urls = [
 [webhooks]
 api_version = "2025-01"
 
-  [[webhooks.subscriptions]]
-  topics = ["orders/paid"]
-  uri = "/webhooks/orders/paid"
+  # orders/paid is temporarily removed — it requires "Protected customer data
+  # access" approval in the Partner Dashboard (Apps > BundleBoost > Protected
+  # customer data access) since order payloads contain customer PII. Until
+  # that's approved, this subscription blocks `shopify app deploy` entirely,
+  # which was stopping unrelated fixes (like the storefront widget) from
+  # shipping too. Re-add this block once approved to restore purchase-based
+  # revenue tracking on the Analytics page:
+  #
+  #   [[webhooks.subscriptions]]
+  #   topics = ["orders/paid"]
+  #   uri = "/webhooks/orders/paid"
 
   [[webhooks.subscriptions]]
   topics = ["app/uninstalled"]
   uri = "/webhooks/app/uninstalled"
+
+  # Keeps the stored plan in sync when a merchant cancels, downgrades, or lets a
+  # subscription lapse — without this, a cancelled shop keeps paid-tier limits.
+  [[webhooks.subscriptions]]
+  topics = ["app_subscriptions/update"]
+  uri = "/webhooks/app-subscriptions/update"
+
+  # Mandatory GDPR/CCPA compliance endpoints. Handlers already existed in
+  # server/routes/webhooks.js but were never registered, so Shopify never called
+  # them — App Store review rejects submissions without these.
+  [webhooks.privacy_compliance]
+  customer_data_request_url = "https://bundleboost-app.onrender.com/webhooks/customers/data_request"
+  customer_deletion_url     = "https://bundleboost-app.onrender.com/webhooks/customers/redact"
+  shop_deletion_url         = "https://bundleboost-app.onrender.com/webhooks/shop/redact"
 
 [pos]
 embedded = false
