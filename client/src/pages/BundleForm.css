@@ -33,7 +33,7 @@
 .bf-container--mid   { max-width: 820px;  margin: 0 auto; padding: 48px 24px; }
 
 /* ── Two-column grid ────────────────────────────────────────────────────── */
-.bf-grid { display: grid; grid-template-columns: 1fr 280px; gap: 18px; align-items: start; }
+.bf-grid { display: grid; grid-template-columns: 1fr 300px; gap: 18px; align-items: start; }
 .bf-grid__sidebar { position: sticky; top: 70px; display: flex; flex-direction: column; gap: 12px; }
 
 /* ── Alerts ─────────────────────────────────────────────────────────────── */
@@ -118,12 +118,6 @@
 .bf-input-sfx__text      { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 13px; color: #6d7175; pointer-events: none; }
 
 /* ── Toggle ─────────────────────────────────────────────────────────────── */
-.bf-toggle { width: 42px; height: 24px; border-radius: 12px; cursor: pointer; position: relative; transition: background .2s; flex-shrink: 0; }
-.bf-toggle--on  { background: #008060; }
-.bf-toggle--off { background: #d1d5db; }
-.bf-toggle__thumb { position: absolute; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-.bf-toggle--on  .bf-toggle__thumb { left: 21px; }
-.bf-toggle--off .bf-toggle__thumb { left: 3px; }
 
 /* ── Product rows ───────────────────────────────────────────────────────── */
 .bf-product-list { padding: 0 20px; }
@@ -322,7 +316,7 @@
 .sidebar-preview     { background: #fff; border: 1px solid #e1e3e5; border-radius: 8px; overflow: hidden; }
 .sidebar-preview__hd { padding: 13px 16px; border-bottom: 1px solid #f6f6f7; display: flex; align-items: center; justify-content: space-between; }
 .sidebar-preview__title { font-size: 14px; font-weight: 600; color: #202223; }
-.sidebar-preview__body  { padding: 14px; }
+.sidebar-preview__body  { padding: 0; }
 .sidebar-preview__empty { text-align: center; padding: 30px 12px; }
 .sidebar-preview__empty-icon { display: flex; justify-content: center; margin-bottom: 12px; opacity: .5; }
 .sidebar-preview__empty-txt  { font-size: 12px; color: #6d7175; margin: 0; line-height: 1.6; }
@@ -374,45 +368,12 @@
 .bpw__save-note  { text-align: center; margin-top: 6px; font-size: 10px; color: #6d7175; }
 
 /* ── BOGO Phone static mockups ──────────────────────────────────────────── */
-.bogo-phone         { width: 200px; margin: 0 auto; background: #e2e4e8; border-radius: 24px; padding: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.18); }
-.bogo-phone__screen { background: #fff; border-radius: 19px; overflow: hidden; }
-.bogo-phone__hero   { height: 118px; background: linear-gradient(145deg,#dde1e7,#c9cdd4); display: flex; align-items: center; justify-content: center; font-size: 52px; }
-.bogo-phone__bar    { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; background: #e8e8ea; }
-.bogo-phone__bar-name  { font-size: 10px; font-weight: 600; color: #6366f1; }
-.bogo-phone__bar-price { font-size: 10px; font-weight: 600; color: #6366f1; }
-.bogo-phone__content   { padding: 8px 10px; }
-.bogo-phone__sect-title { font-size: 10px; font-weight: 700; color: #111; margin-bottom: 7px; }
-.bogo-phone__cta   { background: #6366f1; color: #fff; border-radius: 5px; padding: 6px; text-align: center; font-size: 10px; font-weight: 600; margin-top: 4px; }
 
-.bogo-addon        { border-radius: 6px; padding: 5px 7px; margin-bottom: 5px; background: #fff; }
-.bogo-addon--on    { border: 1.5px solid #6366f1; }
-.bogo-addon--off   { border: 1.5px solid #e5e7eb; }
-.bogo-addon__row   { display: flex; align-items: center; gap: 5px; }
-.bogo-addon__chk   { width: 13px; height: 13px; border-radius: 2px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 8px; color: #fff; }
-.bogo-addon__chk--on  { background: #6366f1; }
-.bogo-addon__chk--off { border: 1.5px solid #d1d5db; }
-.bogo-addon__img   { width: 22px; height: 22px; background: #f3f4f6; border-radius: 3px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; }
-.bogo-addon__title { font-size: 8px; font-weight: 600; color: #111; }
-.bogo-addon__price { font-size: 8px; color: #6d7175; }
-.bogo-addon__price s { color: #aaa; }
 
-.bogo-gift-opt         { border-radius: 6px; padding: 5px 7px; margin-bottom: 4px; background: #fff; }
-.bogo-gift-opt--plain  { border: 1px solid #e5e7eb; display: flex; align-items: center; gap: 5px; }
-.bogo-gift-opt--active { border: 1.5px solid #6366f1; }
-.bogo-gift-opt__row    { display: flex; align-items: center; gap: 5px; }
-.bogo-gift-radio       { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
-.bogo-gift-radio--off  { border: 1.5px solid #d1d5db; }
-.bogo-gift-radio--on   { border: 2px solid #6366f1; background: #6366f1; display: flex; align-items: center; justify-content: center; }
-.bogo-gift-radio__dot  { width: 4px; height: 4px; border-radius: 50%; background: #fff; }
-.bogo-gift-card        { background: #111827; border-radius: 3px; padding: 3px 5px; margin-top: 4px; display: flex; align-items: center; gap: 5px; }
-.bogo-gift-card__img   { width: 20px; height: 20px; background: #374151; border-radius: 2px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; }
-.bogo-gift-card__name  { font-size: 8px; color: #fff; flex: 1; }
-.bogo-gift-card__free  { font-size: 8px; color: #10b981; font-weight: 700; }
-.bogo-gift-card__orig  { font-size: 7px; color: #9ca3af; text-decoration: line-through; }
 
 /* ── BogoLivePreview ────────────────────────────────────────────────────── */
-.blp              { width: 200px; margin: 0 auto; background: #e2e4e8; border-radius: 24px; padding: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.18); }
-.blp__screen      { background: #fff; border-radius: 19px; overflow: hidden; }
+.blp              { margin: 0 auto; padding: 6px 16px; }
+.blp__screen      { background: #fff; border: 1px solid #e1e3e5; border-radius: 8px; overflow: hidden; }
 .blp__hero        { height: 100px; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
 .blp__hero--empty { background: linear-gradient(145deg,#dde1e7,#c9cdd4); font-size: 40px; }
 .blp__hero img    { width: 100%; height: 100%; object-fit: cover; }
@@ -452,15 +413,6 @@
 .blp-gift-placeholder  { background: #374151; border-radius: 3px; padding: 3px 5px; margin-top: 4px; font-size: 8px; color: #9ca3af; text-align: center; }
 
 /* ── BogoTemplateStep ───────────────────────────────────────────────────── */
-.bts__hd   { margin-bottom: 36px; }
-.bts__h1   { font-size: 24px; font-weight: 700; color: #202223; margin: 0 0 6px; }
-.bts__sub  { font-size: 14px; color: #6d7175; margin: 0; }
-.bts__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.bts-card  { background: #fff; border-radius: 12px; overflow: hidden; cursor: pointer; transition: border-color .15s, box-shadow .15s; border: 2px solid #e1e3e5; }
-.bts-card:hover        { border-color: #c4d4f0; }
-.bts-card--sel         { border-color: #2c6ecb; box-shadow: 0 0 0 3px rgba(44,110,203,.1); }
-.bts-card__label { padding: 16px 20px; border-bottom: 1px solid #f3f4f6; text-align: center; font-size: 15px; font-weight: 600; color: #202223; }
-.bts-card__mock  { padding: 28px 20px; background: #f8fafc; display: flex; justify-content: center; }
 
 /* ── BOGO form sections ─────────────────────────────────────────────────── */
 .bogo-sec         { background: #fff; border: 1px solid #e1e3e5; border-radius: 8px; margin-bottom: 12px; }
@@ -469,10 +421,10 @@
 .bogo-sec__title  { font-size: 14px; font-weight: 600; color: #202223; margin-bottom: 3px; }
 .bogo-sec__sub    { font-size: 13px; color: #6d7175; margin-bottom: 14px; }
 .bogo-sec__sub--sm { font-size: 13px; color: #6d7175; }
-.bogo-radios      { display: flex; flex-direction: column; gap: 12px; }
-.bogo-radio-lbl   { display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; color: #202223; }
-.bogo-radio-lbl input[type="radio"] { width: 16px; height: 16px; accent-color: #008060; cursor: pointer; }
-.bogo-sec__prods  { padding: 0 20px; }
+.bogo-radios      { display: flex; flex-direction: column; gap: 0; }
+.bogo-radio-lbl   { display: flex; align-items: center; gap: 9px; cursor: pointer; font-size: 13px; color: #202223; padding: 3px 0; }
+.bogo-radio-lbl input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: #008060; cursor: pointer; }
+.bogo-sec__prods  { padding: 14px 20px 0; }
 .bogo-sec__foot   { padding: 12px 20px 16px; }
 .bogo-disc-grid       { display: grid; gap: 12px; }
 .bogo-disc-grid--two  { grid-template-columns: 1fr 1fr; }
@@ -690,10 +642,6 @@
 .bf-checkbox-title { font-size: 13px; color: #202223; font-weight: 500; }
 
 /* ── Settings / sidebar text helpers ─────────────────────────────────────── */
-.bf-setting-label  { font-size: 13px; font-weight: 500; color: #202223; }
-.bf-setting-sub    { font-size: 12px; color: #6d7175; margin-top: 2px; }
-.bf-status-row     { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.bf-status-text    { font-size: 13px; color: #202223; }
 
 /* ── bf-help spacing variants ────────────────────────────────────────────── */
 .bf-help--mb12 { margin: 0 0 12px; }
@@ -709,9 +657,13 @@
 
 /* ── Applies to ──────────────────────────────────────────────────────────── */
 .applies-radios { display: flex; flex-direction: column; gap: 4px; }
-.applies-radio-lbl { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #202223; cursor: pointer; }
+.applies-radio-lbl { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #202223; cursor: pointer; padding: 3px 0; }
 .applies-radio-lbl input[type="radio"] { accent-color: #008060; width: 16px; height: 16px; }
 .applies-picker-btn { margin-top: 14px; }
+/* The Applies-to notice sits between the radios and the picker button. Give it
+   room above; the button's own margin-top supplies the gap below, so the two
+   gaps read evenly instead of tight-above / loose-below. */
+.applies-radios + .adv-info-row { margin-top: 12px; margin-bottom: 0; }
 .bf-product-list--mt { margin-top: 12px; margin-bottom: 4px; }
 
 /* ── Option card (TierRow) ───────────────────────────────────────────────── */
@@ -777,8 +729,14 @@
 .adv-section__title { font-size: 13px; font-weight: 600; color: #202223; margin-bottom: 10px; }
 .adv-section__title--row { display: flex; align-items: center; gap: 6px; }
 .adv-subsection { margin-top: 14px; padding-left: 24px; border-left: 2px solid #e1e3e5; }
-.adv-info-row { display: flex; align-items: flex-start; gap: 6px; background: #f4f8ff; border: 1px solid #b5d5f8; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; }
-.adv-info-row__txt { font-size: 12px; color: #2c6ecb; }
+.adv-info-row {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: #f4f8ff; border: 1px solid #b5d5f8; border-radius: 8px;
+  padding: 10px 12px; margin-bottom: 10px;
+}
+/* Nudge the icon onto the first line's optical centre. */
+.adv-info-row > svg { flex-shrink: 0; margin-top: 2px; }
+.adv-info-row__txt { font-size: 12px; line-height: 1.55; color: #2c6ecb; }
 .adv-dates-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .adv-dates-grid--mt { margin-top: 12px; }
 
@@ -956,10 +914,13 @@
   overflow: hidden;
   background: var(--bbp-bg, #fff);
   color: var(--bbp-text, #202223);
-  border: var(--bbp-border-width, 1px) solid var(--bbp-border-color, #e1e3e5);
-  border-radius: var(--bbp-radius, 10px);
   font-family: var(--bbp-font, inherit);
 }
+/* Inside the sidebar the preview fills the card, so it drops its own border and
+   corners — otherwise it reads as a second card nested in the first. */
+.sidebar-preview__body > .vol-prev { border: none; border-radius: 0; }
+.sidebar-preview__body > .fp-prev,
+.sidebar-preview__body > .sidebar-preview__empty { margin: 14px; }
 .vol-prev__hero { background: #f6f6f7; aspect-ratio: 1/1; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .vol-prev__hero-img { width: 100%; height: 100%; object-fit: cover; }
 .vol-prev__hero-empty { font-size: 48px; }
@@ -1070,3 +1031,297 @@
 }
 .abtest-stat { font-size: 12px; color: #6d7175; }
 .abtest-stat span { font-weight: 700; color: #202223; }
+
+/* ── Scheduled/expired note under the Status selector ────────────────────── */
+/* The Active/Draft toggle records intent; this says what shoppers get right
+   now once the bundle's scheduled window is taken into account. */
+.sched-note {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+  font-size: 12px; line-height: 1.45;
+}
+.sched-note__dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  flex-shrink: 0; margin-top: 4px;
+}
+.sched-note--scheduled { background: #fff8e1; color: #6b5200; border: 1px solid #f0c36d; }
+.sched-note__dot--scheduled { background: #d99000; }
+.sched-note--expired   { background: #fef2f2; color: #991b1b; border: 1px solid #fca5a5; }
+.sched-note__dot--expired   { background: #dc2626; }
+.sched-note--active    { background: #f0fdf4; color: #166534; border: 1px solid #86efac; }
+.sched-note__dot--active    { background: #16a34a; }
+
+/* ── Accordion group ─────────────────────────────────────────────────────── */
+/* Stacks several collapsibles flush against each other so they read as one
+   card: the gap and inner rounded corners are dropped, adjacent borders are
+   collapsed into a single shared divider, and only the outer corners stay
+   rounded. Each section still opens and closes independently. */
+.accordion-group { margin-bottom: 12px; }
+.accordion-group .accordion {
+  margin-bottom: 0;
+  border-radius: 0;
+  border-bottom: none;
+}
+.accordion-group .accordion:first-child { border-radius: 8px 8px 0 0; }
+.accordion-group .accordion:last-child {
+  border-radius: 0 0 8px 8px;
+  border-bottom: 1px solid #e1e3e5;
+}
+.accordion-group .accordion:only-child {
+  border-radius: 8px;
+  border-bottom: 1px solid #e1e3e5;
+}
+
+/* Warning variant of the info row — used where a choice has a consequence the
+   merchant should weigh (e.g. a store-wide discount code). */
+.adv-info-row--warn {
+  background: #fff8e1;
+  border-color: #f0c36d;
+}
+.adv-info-row--warn .adv-info-row__txt { color: #6b5200; }
+
+/* ── BOGO layout switcher ────────────────────────────────────────────────── */
+/* Replaces the old mandatory "select template" step: the layout defaults to
+   add-ons and is changed from inside the form instead. */
+.bogo-layout__body {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.bogo-layout__name { font-size: 13px; color: #6d7175; margin-top: 2px; }
+
+/* ── BOGO selection rules ────────────────────────────────────────────────── */
+.bogo-ruleset { display: flex; flex-direction: column; gap: 10px; }
+.bogo-rule {
+  display: flex; align-items: flex-start; gap: 10px;
+  cursor: pointer; padding: 2px 0;
+}
+.bogo-rule input[type="radio"] {
+  width: 16px; height: 16px; accent-color: #202223; cursor: pointer;
+  flex-shrink: 0; margin-top: 1px;
+}
+.bogo-rule__label { font-size: 13px; color: #202223; }
+.bogo-rule__desc  { font-size: 12px; color: #6d7175; line-height: 1.5; margin-top: 3px; }
+/* Product rows line the thumbnail up with the radio rather than the text. */
+.bogo-rule--prod { align-items: center; }
+.bogo-rule--prod input[type="radio"] { margin-top: 0; }
+.bogo-presel__thumb {
+  width: 40px; height: 40px; border-radius: 8px; overflow: hidden; flex-shrink: 0;
+  background: #faf3ec; display: flex; align-items: center; justify-content: center;
+}
+.bogo-presel__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.bogo-presel__empty { margin: 2px 0 0 26px; }
+
+/* ── Details: Title / Subtitle / Name on one row ─────────────────────────── */
+.bf-details-row {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
+  align-items: start;
+}
+/* Name sits on its own full-width row beneath the pair above. */
+.bf-details-name { margin-top: 14px; }
+/* The Name field carries help text, so the columns are top-aligned rather than
+   stretched — otherwise the two counter fields grow to match its height. */
+.bf-details-row .bf-form-row { margin: 0; min-width: 0; }
+
+@media (max-width: 900px) {
+  .bf-details-row { grid-template-columns: 1fr; }
+}
+
+/* ── BOGO selected product rows ──────────────────────────────────────────── */
+/* Selected products sit on a tinted row so they read as chosen items rather
+   than as part of the surrounding form. */
+.bogo-prod {
+  background: #f1f1f4;
+  border-radius: 10px;
+  border-bottom: none;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.bogo-prod:last-child { margin-bottom: 0; }
+
+/* Drag-to-reorder: reward order is the order shoppers see the gifts in. */
+.bogo-prod { cursor: grab; transition: opacity .15s, box-shadow .15s, transform .15s; }
+.bogo-prod:active { cursor: grabbing; }
+.bogo-prod__grip {
+  display: flex; align-items: center; justify-content: center;
+  width: 20px; flex-shrink: 0; color: #9ca3af; cursor: grab;
+  border-radius: 4px;
+}
+.bogo-prod__grip:hover { color: #6d7175; }
+.bogo-prod__grip:focus-visible { outline: 2px solid #458fff; outline-offset: 2px; }
+/* The row being dragged fades out; the row under the cursor shows where it lands. */
+.bogo-prod--dragging { opacity: .45; }
+.bogo-prod--over { box-shadow: inset 0 2px 0 0 #202223; }
+
+/* ── BOGO quantity fields ────────────────────────────────────────────────── */
+/* "Buy N get M" is the whole point of the offer, so the quantities sit with
+   their section rather than being buried in advanced settings. */
+.bogo-qty {
+  display: grid;
+  grid-template-columns: auto 90px;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #f1f1f4;
+}
+.bogo-qty .bf-label--sm { margin: 0; }
+.bogo-qty__input { text-align: center; }
+.bogo-qty__hint {
+  grid-column: 1 / -1;
+  font-size: 12px; color: #6d7175; line-height: 1.5;
+}
+
+/* ── Mix & match: sections ───────────────────────────────────────────────── */
+/* Sections collapse to a single summary row so a bundle with several groups
+   stays scannable; editing expands just that one. */
+.mm-section {
+  border: 1px solid #e1e3e5; border-radius: 10px;
+  margin-bottom: 10px; background: #fff; overflow: hidden;
+}
+.mm-section--open { border-color: #c9cccf; }
+.mm-section__row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.mm-section__grip { display: flex; color: #9ca3af; flex-shrink: 0; }
+.mm-section__thumb {
+  width: 36px; height: 36px; border-radius: 8px; overflow: hidden; flex-shrink: 0;
+  background: #faf3ec; display: flex; align-items: center; justify-content: center;
+}
+.mm-section__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.mm-section__meta { flex: 1; min-width: 0; }
+.mm-section__title { font-size: 13px; font-weight: 600; color: #202223; }
+.mm-section__sub { font-size: 12px; color: #6d7175; margin-top: 2px; }
+.mm-section__body { padding: 0 12px 12px; border-top: 1px solid #f1f1f4; padding-top: 12px; }
+.mm-section__fields { display: grid; grid-template-columns: 1fr 120px; gap: 12px; }
+.mm-section__field .bf-label--sm { margin-bottom: 4px; }
+.mm-section__field--qty .bf-input { text-align: center; }
+.mm-section__prods { margin-top: 12px; }
+.mm-section__add { margin-top: 10px; }
+
+/* Rules — a plain restatement of each section's requirement, so the merchant
+   can confirm the offer without opening every section. */
+.mm-rules { margin-top: 18px; padding-top: 14px; border-top: 1px solid #f1f1f4; }
+.mm-rules__title { font-size: 14px; font-weight: 600; color: #202223; margin-bottom: 10px; }
+.mm-rules__row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid #f6f6f7;
+}
+.mm-rules__row:last-child { border-bottom: none; }
+.mm-rules__name { font-size: 13px; font-weight: 600; color: #202223; }
+.mm-rules__detail { flex: 1; font-size: 12px; color: #6d7175; }
+
+/* Single vs tiered discount — a segmented control, not two separate buttons. */
+.mm-disc-toggle {
+  display: grid; grid-template-columns: 1fr 1fr;
+  border: 1px solid #c9cccf; border-radius: 10px; overflow: hidden;
+  margin-bottom: 16px;
+}
+.mm-disc-toggle__btn {
+  padding: 9px 12px; border: none; background: #fff; cursor: pointer;
+  font-size: 13px; font-weight: 500; color: #6d7175; font-family: inherit;
+  transition: background .15s, color .15s;
+}
+.mm-disc-toggle__btn:first-child { border-right: 1px solid #c9cccf; }
+.mm-disc-toggle__btn:hover { background: #f6f6f7; }
+.mm-disc-toggle__btn--on { background: #e3e3e7; color: #202223; font-weight: 600; }
+.mm-disc-row { margin-top: 0; }
+
+/* Section grouping inside the live preview. */
+.mm-prev__sec { margin-bottom: 10px; }
+.mm-prev__sec-name {
+  font-size: 11px; font-weight: 700; color: var(--bbp-text, #202223);
+  margin-bottom: 4px; display: flex; align-items: center; gap: 6px;
+}
+.mm-prev__sec-qty {
+  font-size: 9px; font-weight: 600; color: #5c5f62;
+  background: #f1f2f4; border-radius: 4px; padding: 2px 6px;
+}
+
+
+/* ── Mix & match preview ─────────────────────────────────────────────────── */
+/* Mirrors the storefront: title + price, one row per section, running total. */
+.mm-prev { padding: 14px; font-family: var(--bbp-font, inherit); }
+.mm-prev__hd { margin-bottom: 12px; }
+.mm-prev__title { font-size: 15px; font-weight: 700; color: var(--bbp-text, #202223); }
+.mm-prev__prices { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+.mm-prev__was { font-size: 12px; color: #9ca3af; text-decoration: line-through; }
+.mm-prev__now { font-size: 16px; font-weight: 700; color: var(--bbp-text, #202223); }
+.mm-prev__row {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--bbp-variant-border, #e1e3e5); border-radius: 10px;
+  padding: 8px 10px; margin-bottom: 8px;
+  background: var(--bbp-variant-bg, #fff);
+}
+.mm-prev__chev { display: flex; color: #9ca3af; flex-shrink: 0; }
+.mm-prev__chev .icon-chevron { width: 14px; height: 14px; transform: rotate(-90deg); }
+.mm-prev__thumb {
+  width: 34px; height: 34px; border-radius: 7px; overflow: hidden; flex-shrink: 0;
+  background: #faf3ec; display: flex; align-items: center; justify-content: center;
+}
+.mm-prev__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.mm-prev__row-info { flex: 1; min-width: 0; }
+.mm-prev__row-name { font-size: 12px; font-weight: 600; color: var(--bbp-text, #202223); }
+.mm-prev__row-sub  { font-size: 11px; color: #6d7175; margin-top: 1px; }
+.mm-prev__ft {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 2px 0; margin-top: 4px; border-top: 1px solid #f0f0f0;
+}
+.mm-prev__ft-total { font-size: 13px; font-weight: 700; color: var(--bbp-text, #202223); }
+.mm-prev__ft-note  { font-size: 11px; color: #6d7175; }
+
+/* ── App-embed banner ────────────────────────────────────────────────────── */
+/* A saved bundle shows nothing until the theme app embed is on — the single
+   most common support question, so it's stated right on the bundle page. */
+.embed-banner {
+  display: flex; align-items: flex-start; gap: 14px;
+  background: #fff8e1; border: 1px solid #f0c36d; border-radius: 12px;
+  padding: 16px 18px; margin-bottom: 16px;
+}
+.embed-banner__icon { font-size: 18px; line-height: 1.3; flex-shrink: 0; }
+.embed-banner__body { flex: 1; min-width: 0; }
+.embed-banner__title { font-size: 14px; font-weight: 700; color: #5c4300; margin-bottom: 4px; }
+.embed-banner__text  { font-size: 13px; color: #6b5200; margin: 0 0 6px; line-height: 1.5; }
+.embed-banner__steps { margin: 0; padding-left: 18px; font-size: 13px; color: #6b5200; line-height: 1.7; }
+.embed-banner__btn {
+  flex-shrink: 0; background: #202223; color: #fff; border: none; border-radius: 8px;
+  padding: 9px 16px; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
+  white-space: nowrap;
+}
+.embed-banner__btn:hover:not(:disabled) { background: #1a1a1a; }
+.embed-banner__btn:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (max-width: 700px) {
+  .embed-banner { flex-wrap: wrap; }
+  .embed-banner__btn { width: 100%; }
+}
+
+/* ── Preview device toggle ───────────────────────────────────────────────── */
+/* Most shoppers arrive on mobile, so the preview can be checked at phone width
+   without leaving the form. Width only — the widget is fluid, so narrowing the
+   container is genuinely what a phone shows. */
+.sidebar-preview__actions { display: flex; align-items: center; gap: 10px; }
+.preview-device {
+  display: flex; border: 1px solid #c9cccf; border-radius: 7px; overflow: hidden;
+}
+.preview-device__btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 26px; height: 24px; padding: 0;
+  background: #fff; border: none; cursor: pointer; color: #6d7175;
+  transition: background .15s, color .15s;
+}
+.preview-device__btn + .preview-device__btn { border-left: 1px solid #c9cccf; }
+.preview-device__btn:hover { background: #f6f6f7; }
+.preview-device__btn--on { background: #e3e3e7; color: #202223; }
+
+.sidebar-preview__body--mobile {
+  max-width: 240px;
+  margin: 0 auto;
+}
+
+/* Thumbnails shown on a collapsed product group, so a saved bundle doesn't
+   look empty when it's reopened. */
+.mm-section__peek { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.mm-section__peek-img {
+  width: 24px; height: 24px; border-radius: 5px; overflow: hidden; flex-shrink: 0;
+  background: #faf3ec; display: flex; align-items: center; justify-content: center;
+  border: 1px solid #ececf0;
+}
+.mm-section__peek-img img { width: 100%; height: 100%; object-fit: cover; }
+.mm-section__peek-more { font-size: 11px; color: #6d7175; margin-left: 2px; }

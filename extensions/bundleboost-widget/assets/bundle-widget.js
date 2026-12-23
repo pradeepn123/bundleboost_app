@@ -140,6 +140,12 @@
     }
 
     .bb-hero-img { display: block; width: 100%; max-height: 220px; object-fit: cover; }
+    /* States the offer's terms when it isn't a plain one-for-one. */
+    .bb-bogo-terms {
+      margin: 10px 16px 0; padding: 7px 12px;
+      background: #f1f5f9; border-radius: 8px;
+      font-size: 12px; font-weight: 600; color: #475569;
+    }
 
     /* Inline reason an add-to-cart was rejected (sold out, unpublished, etc.) */
     .bb-cart-error {
@@ -368,6 +374,19 @@
 
     /* ── BOGO reward picker ── */
     .bb-item.bb-selectable { cursor: pointer; border-radius: 10px; }
+    /* Multi-select rewards get a tick box rather than a radio. */
+    .bb-item-check {
+      width: 18px; height: 18px; border-radius: 5px;
+      border: 2px solid #cbd5e1; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s;
+    }
+    .bb-item.bb-sel .bb-item-check { border-color: #10b981; background: #10b981; }
+    .bb-item.bb-sel .bb-item-check::after {
+      content: ''; width: 5px; height: 9px; margin-top: -2px;
+      border: solid #fff; border-width: 0 2px 2px 0;
+      transform: rotate(45deg); display: block;
+    }
     .bb-item.bb-selectable:hover { background: #f8fafc; }
     .bb-item.bb-sel { background: #f0fdf4; }
     .bb-item-radio {
@@ -802,7 +821,10 @@
   function renderBogoBundle(root, bundle) {
     const triggerProduct = bundle.triggerProducts?.[0] || bundle.products?.[0];
     const rewards = bundle.rewardProducts || [];
-    const chooseMode = bundle.bogoSelRule === 'choose' && rewards.length > 1;
+    // 'choose'/'required' are the legacy names for this setting; normalise so
+    // bundles saved before the rename keep behaving the same.
+    const singleMode = (bundle.bogoSelRule === 'single' || bundle.bogoSelRule === 'choose')
+      && rewards.length > 1;
 
     const discLabel = bundle.bogoDiscountType === 'free'
       ? 'FREE'
@@ -818,7 +840,17 @@
       return { gross, net: gross - disc };
     }
 
-    let sel = 0; // selected reward index (choose mode only)
+    // Which reward(s) start selected. The merchant can pre-tick one; otherwise
+    // single-select falls back to the first and multi-select starts with all.
+    const preIdx = bundle.bogoPreselectedId
+      ? rewards.findIndex((p) => String(p.productId) === String(bundle.bogoPreselectedId))
+      : -1;
+    let sel = preIdx >= 0 ? preIdx : 0;
+    // Multi-select mode tracks a set of chosen rewards rather than one index.
+    const multiSel = new Set(
+      singleMode ? [] : (preIdx >= 0 ? [preIdx] : rewards.map((_, i) => i))
+    );
+    const isChosen = (i) => (singleMode ? i === sel : multiSel.has(i));
 
     function triggerHTML() {
       if (!triggerProduct) return '';
@@ -842,13 +874,13 @@
       const img = p.image
         ? `<img class="bb-item-img" src="${p.image}" alt="${p.title}" loading="lazy" />`
         : `<div class="bb-item-placeholder">🎁</div>`;
-      const isSel = chooseMode ? i === sel : true;
+      const isSel = isChosen(i);
       const priceHTML = net > 0
         ? `<span class="bb-item-orig">${money(gross)}</span><span>${money(net)}</span>`
         : `<span>${money(gross)}</span>`;
       return `
-        <div class="bb-item${chooseMode ? ' bb-selectable' : ''}${isSel ? ' bb-sel' : ''}" data-i="${i}">
-          ${chooseMode ? '<div class="bb-item-radio"></div>' : ''}
+        <div class="bb-item bb-selectable${isSel ? ' bb-sel' : ''}" data-i="${i}">
+          <div class="${singleMode ? 'bb-item-radio' : 'bb-item-check'}"></div>
           ${url ? `<a href="${url}" class="bb-item-link"${stop}>${img}</a>` : img}
           <div class="bb-item-info">
             ${url ? `<a href="${url}" class="bb-item-link bb-item-title"${stop}>${p.title}</a>` : `<div class="bb-item-title">${p.title}</div>`}
@@ -859,10 +891,10 @@
     }
 
     function footerHTML() {
-      const reward = chooseMode ? rewards[sel] : null;
-      const totalSaved = chooseMode
-        ? rewardPrice(reward).gross - rewardPrice(reward).net
-        : rewards.reduce((sum, p) => sum + (rewardPrice(p).gross - rewardPrice(p).net), 0);
+      const totalSaved = rewards.reduce(
+        (sum, p, i) => sum + (isChosen(i) ? rewardPrice(p).gross - rewardPrice(p).net : 0),
+        0
+      );
       const btnLabel = bundle.bogoDiscountType === 'free' ? 'Claim your free gift' : 'Add gift to cart';
       return `
         <div class="bb-ft">
@@ -888,14 +920,29 @@
           </div>
         </div>
         ${triggerHTML()}
-        <div class="bb-section-label">${chooseMode ? 'Choose your free gift' : 'Included with this purchase'}</div>
+        ${(bundle.bogoBuyQty > 1 || bundle.bogoGetQty > 1)
+          ? `<div class="bb-bogo-terms">Buy ${bundle.bogoBuyQty || 1} &middot; get ${bundle.bogoGetQty || 1} at ${discLabel}</div>`
+          : ''}
+        <div class="bb-section-label">${
+          singleMode ? 'Choose your free gift'
+            : rewards.length > 1 ? 'Choose your free gifts'
+            : 'Included with this purchase'
+        }</div>
         <div class="bb-items">${rewards.map(rewardRowHTML).join('')}</div>
         ${footerHTML()}`;
 
-      if (chooseMode) {
+      if (rewards.length > 1) {
         root.querySelectorAll('.bb-item.bb-selectable').forEach((el) => {
           el.addEventListener('click', () => {
-            sel = parseInt(el.dataset.i, 10);
+            const i = parseInt(el.dataset.i, 10);
+            if (singleMode) {
+              sel = i;
+            } else if (multiSel.has(i)) {
+              // Keep at least one gift selected so the button always does something.
+              if (multiSel.size > 1) multiSel.delete(i);
+            } else {
+              multiSel.add(i);
+            }
             render();
           });
         });
@@ -907,11 +954,50 @@
         btn.disabled = true;
         clearCartError(root);
         try {
-          const chosen = chooseMode ? [rewards[sel]] : rewards;
-          const items = chosen
-            .map((p) => ({ id: parseInt(p.variantId || p.productId, 10), quantity: p.quantity || 1,
-              properties: { '_bundle': bundle.name, '_bundle_id': String(bundle._id), '_bogo_gift': discLabel, '_ab_variant': bundle._abVariant } }))
-            .filter((item) => item.id && !isNaN(item.id));
+          // "Buy X get Y" has to put X in the cart as well as Y. Adding only the
+          // reward meant the discount's prerequisite (the trigger product) was
+          // never met, so Shopify applied nothing and the shopper was charged
+          // full price for a gift the widget had advertised as free.
+          const props = (extra) => ({
+            '_bundle': bundle.name,
+            '_bundle_id': String(bundle._id),
+            '_ab_variant': bundle._abVariant,
+            ...extra,
+          });
+
+          // The trigger is the product whose page we're on; fall back to the
+          // configured trigger when the offer applies to all products.
+          const triggerVariantId = triggerProduct?.variantId
+            || window.ShopifyAnalytics?.meta?.product?.variants?.[0]?.id
+            || triggerProduct?.productId;
+
+          // The price rule only fires once the cart holds `bogoBuyQty` of X and
+          // grants the discount on `bogoGetQty` of Y, so the quantities added
+          // here have to match or the shopper sees no discount.
+          const buyQty = Math.max(1, bundle.bogoBuyQty || 1);
+          const getQty = Math.max(1, bundle.bogoGetQty || 1);
+
+          const chosen = rewards.filter((_, i) => isChosen(i));
+          const lines = [
+            ...(triggerVariantId
+              ? [{ id: parseInt(triggerVariantId, 10), quantity: buyQty, properties: props({ '_bogo_role': 'trigger' }) }]
+              : []),
+            ...chosen.map((p) => ({
+              id: parseInt(p.variantId || p.productId, 10),
+              quantity: getQty,
+              properties: props({ '_bogo_gift': discLabel }),
+            })),
+          ].filter((item) => item.id && !isNaN(item.id));
+
+          // The same variant can sit on both sides of the offer; merge rather
+          // than sending two lines for it, which Shopify would reject.
+          const byVariant = new Map();
+          for (const line of lines) {
+            const existing = byVariant.get(line.id);
+            if (existing) existing.quantity += line.quantity;
+            else byVariant.set(line.id, { ...line });
+          }
+          const items = [...byVariant.values()];
 
           if (!items.length) throw new Error('No valid variant IDs');
 

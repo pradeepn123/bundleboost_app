@@ -3,6 +3,7 @@ import { Spinner } from '@shopify/polaris';
 import { useNavigate } from 'react-router-dom';
 import { getBundles, getAnalytics, getSetupStatus } from '../api/bundles';
 import { useCurrency } from '../hooks/useCurrency';
+import { getBundleStatus, STATUS } from '../utils/bundleStatus';
 import './Dashboard.css';
 
 // ── SVG icons ──────────────────────────────────────────
@@ -129,7 +130,7 @@ export default function Dashboard() {
 
   useEffect(() => { load(); }, [load]);
 
-  const activeBundles = bundles.filter((b) => b.isActive).length;
+  const activeBundles = bundles.filter((b) => getBundleStatus(b).key === STATUS.ACTIVE).length;
   // The theme app embed has to be switched on before anything renders on the
   // storefront, and it's the step merchants most often miss — a bundle can look
   // perfectly set up in here while shoppers see nothing.
@@ -138,13 +139,13 @@ export default function Dashboard() {
   const openThemeEditor = () => { if (themeEditorUrl) window.open(themeEditorUrl, '_top'); };
   // Bundles are live but the widget has never once rendered → almost certainly
   // the app embed is still off. Worth shouting about.
-  const widgetMissing = bundles.some((b) => b.isActive) && setup && !widgetLive;
+  const widgetMissing = bundles.some((b) => getBundleStatus(b).key === STATUS.ACTIVE) && setup && !widgetLive;
 
   const stepsTotal    = 5;
   const stepsDone     = [
     true,
     bundles.length > 0,
-    bundles.some((b) => b.isActive),
+    bundles.some((b) => getBundleStatus(b).key === STATUS.ACTIVE),
     widgetLive,
     (analytics?.purchases || 0) > 0,
   ].filter(Boolean).length;
@@ -316,8 +317,9 @@ export default function Dashboard() {
 
                         {/* Status */}
                         <div>
-                          <span className={`db-status db-status--${b.isActive ? 'active' : 'draft'}`}>
-                            {b.isActive ? '● Active' : '○ Draft'}
+                          <span className={`db-status db-status--${getBundleStatus(b).key}`}>
+                            {getBundleStatus(b).key === STATUS.ACTIVE ? '● ' : '○ '}
+                            {getBundleStatus(b).label}
                           </span>
                         </div>
 
@@ -439,7 +441,7 @@ export default function Dashboard() {
               <div className="db-gs-steps">
                 <Step done label="Install BundleBoost" />
                 <Step done={bundles.length > 0}              label="Create your first bundle"  actionLabel="Create"        action={() => navigate('/bundles/new')} />
-                <Step done={bundles.some((b) => b.isActive)} label="Activate a bundle"          actionLabel="Manage"        action={() => navigate('/bundles')} />
+                <Step done={bundles.some((b) => getBundleStatus(b).key === STATUS.ACTIVE)} label="Activate a bundle"          actionLabel="Manage"        action={() => navigate('/bundles')} />
                 <Step done={widgetLive}                     label="Turn on the widget in your theme" actionLabel="Open theme editor" action={openThemeEditor} />
                 <Step done={(analytics?.purchases || 0) > 0} label="Make your first bundle sale" actionLabel="View analytics" action={() => navigate('/analytics')} />
               </div>

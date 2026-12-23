@@ -92,3 +92,35 @@ export const IconSparkle = () => (
     <path d="M15.8 12.3a.45.45 0 01.44.33l.4 1.4a1.6 1.6 0 001.1 1.1l1.4.4a.45.45 0 010 .87l-1.4.4a1.6 1.6 0 00-1.1 1.1l-.4 1.4a.45.45 0 01-.87 0l-.4-1.4a1.6 1.6 0 00-1.1-1.1l-1.4-.4a.45.45 0 010-.87l1.4-.4a1.6 1.6 0 001.1-1.1l.4-1.4a.45.45 0 01.43-.33z"/>
   </svg>
 );
+
+export const IconDrag = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    <circle cx="6" cy="3" r="1.3"/><circle cx="10" cy="3" r="1.3"/>
+    <circle cx="6" cy="8" r="1.3"/><circle cx="10" cy="8" r="1.3"/>
+    <circle cx="6" cy="13" r="1.3"/><circle cx="10" cy="13" r="1.3"/>
+  </svg>
+);
+
+export const IconEdit = () => (
+  <svg width="15" height="15" viewBox="0 0 20 20" fill="none"
+    stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 3H4a1 1 0 00-1 1v12a1 1 0 001 1h12a1 1 0 001-1v-5"/>
+    <path d="M15.5 2.5a1.8 1.8 0 012.5 2.5L10 13l-3.5.9.9-3.5 8.1-7.9z"/>
+  </svg>
+);
+
+export const IconDesktop = () => (
+  <svg width="15" height="15" viewBox="0 0 20 20" fill="none"
+    stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="3.5" width="16" height="11" rx="1.5"/>
+    <path d="M7 17.5h6M10 14.5v3"/>
+  </svg>
+);
+
+export const IconMobile = () => (
+  <svg width="15" height="15" viewBox="0 0 20 20" fill="none"
+    stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="5.5" y="2" width="9" height="16" rx="1.8"/>
+    <path d="M9 15.3h2"/>
+  </svg>
+);

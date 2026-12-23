@@ -28,6 +28,18 @@ const bundleProductSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Mix & match is built from "sections": each one is a group of products the
+// customer picks from, with how many they must take from that group. This is a
+// different shape from volume's quantity tiers, which is why it has its own field.
+const bundleSectionSchema = new mongoose.Schema(
+  {
+    name:     { type: String, default: '' },
+    quantity: { type: Number, default: 1, min: 1 },
+    products: [bundleProductSchema],
+  },
+  { _id: false }
+);
+
 const bundleSchema = new mongoose.Schema(
   {
     shopDomain: { type: String, required: true, index: true },
@@ -40,6 +52,10 @@ const bundleSchema = new mongoose.Schema(
     description: { type: String, trim: true },
     products: [bundleProductSchema],
     discountTiers: [discountTierSchema],
+    // Mix & match only — the groups customers choose from.
+    sections: [bundleSectionSchema],
+    // Mix & match discount mode: one flat discount, or the tiered table.
+    discountMode: { type: String, enum: ['single', 'tiered'], default: 'single' },
     isActive: { type: Boolean, default: true },
     cartPresentation: { type: String, enum: ['separate', 'bundle', 'single'], default: 'separate' },
     shopifyDiscountId: { type: String },
@@ -49,6 +65,12 @@ const bundleSchema = new mongoose.Schema(
     displayTitle:   { type: String, trim: true, default: '' },
     heroProductId:  { type: String, default: '' },
     mediaProductIds: [{ type: String }],
+
+    // Volume/mix bundles: whether the discount targets every product in the
+    // shop or only the ones listed in `products`. Without this persisted, an
+    // "All products" bundle saved an empty products array and then matched
+    // nothing on the storefront.
+    appliesToType: { type: String, enum: ['all', 'group', 'specific'], default: 'specific' },
     // Locally-uploaded media images (no Shopify Files integration yet, so these
     // are stored inline as data URLs). Referenced from mediaProductIds as "upload:<id>".
     customMedia: [{ id: { type: String }, url: { type: String }, _id: false }],
@@ -73,7 +95,17 @@ const bundleSchema = new mongoose.Schema(
     rewardProducts:    [bundleProductSchema],
     bogoDiscountType:  { type: String, enum: ['percentage', 'fixed', 'free'], default: 'free' },
     bogoDiscountValue: { type: Number, default: 0 },
-    bogoSelRule:       { type: String, enum: ['choose', 'required'], default: 'choose' },
+    // How many reward (Y) items a customer may take. 'choose'/'required' are the
+    // legacy names kept so existing bundles still validate; they're normalised to
+    // single/multiple on read (see normaliseSelRule in the client and widget).
+    bogoSelRule:       { type: String, enum: ['multiple', 'single', 'choose', 'required'], default: 'multiple' },
+    // Which reward is pre-ticked for the shopper. Empty = none preselected.
+    bogoPreselectedId: { type: String, default: '' },
+    // How many of X must be bought, and how many of Y that earns. These drive
+    // the Shopify price rule's prerequisite/entitled ratio, so "buy 2 get 1"
+    // is enforced at checkout rather than only described in the widget.
+    bogoBuyQty:        { type: Number, default: 1, min: 1 },
+    bogoGetQty:        { type: Number, default: 1, min: 1 },
     bogoDisplayTitle:  { type: String, trim: true, default: 'Buy X Get Y' },
     bogoSubtitle:      { type: String, trim: true, default: '' },
     priceRules: [

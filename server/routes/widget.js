@@ -59,12 +59,23 @@ router.get('/bundles', async (req, res) => {
     // with an empty `products` array, but now that products are always synced
     // correctly (including BOGO, via triggerProducts), showing an unrelated bundle
     // on a product page it has nothing to do with is just wrong, not a safety net.
+    // A bundle qualifies either because it explicitly lists this product, or
+    // because the merchant set it to apply to every product in the shop. The
+    // "all products" case used to be invisible: those bundles save an empty
+    // `products` array, so a productId-only match never found them.
     let bundles = [];
     if (productId) {
       bundles = await Bundle.find({
         shopDomain: shop,
         isActive: true,
-        'products.productId': productId,
+        $or: [
+          { 'products.productId': productId },
+          // Volume/mix bundles record "every product" as appliesToType; BOGO
+          // records the same intent as triggerType. Both were invisible before,
+          // since they save no products to match a product id against.
+          { appliesToType: 'all' },
+          { bundleType: 'bogo', triggerType: 'all' },
+        ],
         ...dateFilter,
       }).sort({ createdAt: -1 });
     }
@@ -143,6 +154,9 @@ router.get('/bundles', async (req, res) => {
         bogoDiscountType:  b.bogoDiscountType,
         bogoDiscountValue: b.bogoDiscountValue,
         bogoSelRule:       b.bogoSelRule,
+        bogoPreselectedId: b.bogoPreselectedId || '',
+        bogoBuyQty:        b.bogoBuyQty || 1,
+        bogoGetQty:        b.bogoGetQty || 1,
         bogoDisplayTitle:  b.bogoDisplayTitle,
         bogoSubtitle:      b.bogoSubtitle,
         // A/B test — present only when one is currently running for this bundle

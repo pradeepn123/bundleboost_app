@@ -4,6 +4,7 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const cookieSession = require("cookie-session");
 const path = require("path");
+const fs = require("fs");
 
 const authRoutes = require("./routes/auth");
 const bundleRoutes = require("./routes/bundles");
@@ -16,6 +17,7 @@ const shopRoutes = require("./routes/shop");
 const Shop = require("./models/Shop");
 const { isValidShopDomain } = require("./utils/shopDomain");
 const rateLimit = require("./middleware/rateLimit");
+const { startScheduleSweeper } = require("./services/scheduleSweeper");
 const log = require("./utils/logger");
 const {
   requestId, apiNotFound, errorHandler, installProcessGuards,
@@ -83,6 +85,37 @@ app.get("/health", (_, res) => res.json({ status: "ok" }));
 app.use(express.static(CLIENT_BUILD, { index: false }));
 app.use('/static', express.static(path.join(CLIENT_BUILD, 'static'), { maxAge: '1y', immutable: true }));
 
+// Serves the React shell with the Shopify API key injected at request time.
+//
+// CRA substitutes %REACT_APP_SHOPIFY_API_KEY% in public/index.html at BUILD
+// time, from client/.env — which is gitignored and therefore absent on the
+// deploy host. The build then shipped the literal placeholder, App Bridge got a
+// nonsense key, window.shopify never initialised, and every authenticated call
+// failed: the embedded app looked broken with nothing in the logs.
+//
+// Injecting here uses the server's own SHOPIFY_API_KEY, so the shell is correct
+// however the client was built and the failure cannot silently return.
+const API_KEY_PLACEHOLDER = '%REACT_APP_SHOPIFY_API_KEY%';
+let cachedShell = null;
+
+function sendAppShell(res) {
+  try {
+    if (cachedShell === null) {
+      cachedShell = fs.readFileSync(path.join(CLIENT_BUILD, 'index.html'), 'utf8');
+    }
+    const key = process.env.SHOPIFY_API_KEY || '';
+    // Replace the placeholder, and also any key an earlier build baked in, so a
+    // stale build can't point the admin at the wrong app.
+    const html = cachedShell
+      .split(API_KEY_PLACEHOLDER).join(key)
+      .replace(/data-api-key="[a-f0-9]{8,}"/gi, `data-api-key="${key}"`);
+    res.set('Cache-Control', 'no-store').type('html').send(html);
+  } catch (err) {
+    log.error('Could not serve the app shell', { err });
+    res.status(500).send('App is still starting up. Please refresh in a moment.');
+  }
+}
+
 // Shopify loads APP_URL inside its admin iframe.
 // Check the DB — redirect to OAuth if not installed, else serve the React app.
 app.get("/", async (req, res) => {
@@ -123,7 +156,7 @@ app.get("/", async (req, res) => {
 </html>`);
     }
     req.session.shopDomain = shop;
-    res.set('Cache-Control', 'no-store').sendFile(path.join(CLIENT_BUILD, "index.html"));
+    sendAppShell(res);
   } catch (err) {
     console.error("Root route error:", err);
     res.status(500).send("Server error");
@@ -142,9 +175,25 @@ app.use((_, res) => {
 app.use(errorHandler);
 
 mongoose
-  .connect(process.env.MONGODB_URI)
+  // Explicit options matter on Atlas' shared tiers: with the defaults, a single
+  // slow heartbeat clears the whole pool and interrupts in-flight queries
+  // (PoolClearedOnNetworkError). A capped pool plus a longer monitor window
+  // rides out brief network blips instead of tearing the pool down.
+  .connect(process.env.MONGODB_URI, {
+    serverSelectionTimeoutMS: 15000, // wait for a healthy node before failing
+    socketTimeoutMS: 45000,
+    heartbeatFrequencyMS: 30000,    // fewer monitor checks = fewer false timeouts
+    maxPoolSize: 10,                // shared tiers throttle large pools
+    minPoolSize: 1,
+    retryWrites: true,
+    retryReads: true,
+  })
   .then(() => {
     log.info("MongoDB connected");
+    mongoose.connection.on('disconnected', () => log.warn('MongoDB disconnected — retrying'));
+    mongoose.connection.on('reconnected', () => log.info('MongoDB reconnected'));
+    // Honours the admin's promise that a bundle is drafted after its end time.
+    startScheduleSweeper();
     app.listen(PORT, () => log.info("Server started", { port: PORT, env: process.env.NODE_ENV || "development" }));
   })
   .catch((err) => {

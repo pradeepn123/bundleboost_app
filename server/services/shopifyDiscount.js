@@ -28,10 +28,17 @@ async function deletePriceRule(shop, accessToken, priceRuleId) {
 // `discountScope: 'specific'`, it narrows further to just `discountProductIds`
 // ("Apply discount to specific products only" in the admin).
 // Returns { priceRuleId, discountCode } or null on failure.
-async function createDiscountForTier(shop, accessToken, bundle, tier, tierIndex) {
-  const value = tier.discountType === 'percentage'
-    ? `-${tier.discountValue}.0`
-    : `-${tier.discountValue}.0`;
+// Decides whether a tier should get a Shopify price rule, and which products it
+// may discount. Pure and exported so the money-critical rules are unit tested.
+//
+// Returns { skip: true, reason } or { skip: false, targetProductIds }.
+function resolveTierTargeting(bundle, tier) {
+  // A tier with no discount (the "buy 1" baseline on a volume bundle) has
+  // nothing to create. It used to produce a real Shopify code worth -0.0,
+  // which is pure clutter in the merchant's Discounts admin.
+  if (!tier || tier.discountType === 'none' || !Number(tier.discountValue)) {
+    return { skip: true, reason: 'no-discount' };
+  }
 
   const allProductIds = (bundle.products || [])
     .map((p) => parseInt(p.productId, 10))
@@ -41,6 +48,29 @@ async function createDiscountForTier(shop, accessToken, bundle, tier, tierIndex)
     && bundle.discountProductIds?.length)
     ? bundle.discountProductIds.map((id) => parseInt(id, 10)).filter(Boolean)
     : allProductIds;
+
+  // Falling back to a shop-wide discount when no products are targeted is
+  // dangerous: the code is visible in the storefront widget's requests, so an
+  // "entitled to everything" rule is a freely shareable discount on the whole
+  // catalogue. Only allow that when the merchant explicitly chose "All products".
+  if (!targetProductIds.length && bundle.appliesToType !== 'all') {
+    return { skip: true, reason: 'no-target-products' };
+  }
+  return { skip: false, targetProductIds };
+}
+
+async function createDiscountForTier(shop, accessToken, bundle, tier, tierIndex) {
+  const targeting = resolveTierTargeting(bundle, tier);
+  if (targeting.skip) {
+    if (targeting.reason === 'no-target-products') {
+      console.warn(
+        `[BundleBoost] Skipping tier ${tierIndex} for bundle ${bundle._id}: no products to target.`
+      );
+    }
+    return null;
+  }
+  const { targetProductIds } = targeting;
+  const value = `-${tier.discountValue}.0`;
 
   const priceRulePayload = {
     title: `BundleBoost-${bundle._id}-T${tierIndex}`,
@@ -103,7 +133,13 @@ async function createBogoDiscount(shop, accessToken, bundle) {
     allocation_method: 'each',
     entitled_product_ids: rewardIds,
     prerequisite_product_ids: triggerIds,
-    prerequisite_to_entitlement_quantity_ratio: { prerequisite_quantity: 1, entitlement_quantity: 1 },
+    // Shopify's field is `entitled_quantity`. With the wrong key the ratio reads
+    // as undefined, and the API rejects the whole rule — which is why BOGO
+    // bundles were silently ending up with no discount code at all.
+    prerequisite_to_entitlement_quantity_ratio: {
+      prerequisite_quantity: Math.max(1, bundle.bogoBuyQty || 1),
+      entitled_quantity: Math.max(1, bundle.bogoGetQty || 1),
+    },
     starts_at: new Date(0).toISOString(),
   };
 
@@ -156,4 +192,4 @@ async function syncBundleDiscounts(shop, accessToken, bundle) {
     .filter(Boolean);
 }
 
-module.exports = { syncBundleDiscounts, deletePriceRule };
+module.exports = { syncBundleDiscounts, deletePriceRule, resolveTierTargeting };

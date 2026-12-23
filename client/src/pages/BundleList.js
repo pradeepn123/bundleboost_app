@@ -4,6 +4,16 @@ import { ViewIcon, EditIcon, DeleteIcon } from '@shopify/polaris-icons';
 import { useNavigate } from 'react-router-dom';
 import { getBundles, deleteBundle } from '../api/bundles';
 import { useCurrency } from '../hooks/useCurrency';
+import { getBundleStatus, STATUS } from '../utils/bundleStatus';
+
+// Status pill colours. Scheduled/Expired exist because a bundle's real state is
+// its Active/Draft toggle combined with its scheduled window — not the toggle alone.
+const STATUS_PILL = {
+  [STATUS.ACTIVE]:    { backgroundColor: '#dcfce7', color: '#166534' },
+  [STATUS.SCHEDULED]: { backgroundColor: '#fef3c7', color: '#92400e' },
+  [STATUS.EXPIRED]:   { backgroundColor: '#fee2e2', color: '#991b1b' },
+  [STATUS.DRAFT]:     { backgroundColor: '#f3f4f6', color: '#6b7280' },
+};
 
 
 const APP_URL = 'https://fool-speculate-pumice.ngrok-free.dev';
@@ -220,13 +230,13 @@ export default function BundleList() {
 
   const counts = {
     all:      bundles.length,
-    active:   bundles.filter((b) => b.isActive).length,
-    inactive: bundles.filter((b) => !b.isActive).length,
+    active:   bundles.filter((b) => getBundleStatus(b).key === STATUS.ACTIVE).length,
+    inactive: bundles.filter((b) => getBundleStatus(b).key !== STATUS.ACTIVE).length,
   };
 
   const filtered = bundles.filter((b) => {
-    if (filter === 'active')   return b.isActive;
-    if (filter === 'inactive') return !b.isActive;
+    if (filter === 'active')   return getBundleStatus(b).key === STATUS.ACTIVE;
+    if (filter === 'inactive') return getBundleStatus(b).key !== STATUS.ACTIVE;
     return true;
   });
 
@@ -440,10 +450,9 @@ export default function BundleList() {
                       borderRadius: 20,
                       fontSize: 12,
                       fontWeight: 600,
-                      backgroundColor: bundle.isActive ? '#dcfce7' : '#f3f4f6',
-                      color: bundle.isActive ? '#166534' : '#6b7280',
+                      ...STATUS_PILL[getBundleStatus(bundle).key],
                     }}>
-                      {bundle.isActive ? 'Active' : 'Inactive'}
+                      {getBundleStatus(bundle).label}
                     </span>
                   </td>
 

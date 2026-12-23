@@ -6,6 +6,24 @@ const verifySession = require("../middleware/verifySession");
 const { PLANS } = require("../controllers/billing");
 const { syncBundleDiscounts, deletePriceRule } = require("../services/shopifyDiscount");
 
+// Mix & match stores its products inside `sections`, but the storefront looks
+// bundles up by `products.productId`. Flattening the groups into `products`
+// keeps that lookup precise — without it the bundle only ever matched via
+// "all products", so it appeared on every product page in the shop.
+function flattenSectionProducts(sections = []) {
+  const seen = new Set();
+  const out = [];
+  for (const sec of sections) {
+    for (const p of (sec.products || [])) {
+      if (p?.productId && !seen.has(p.productId)) {
+        seen.add(p.productId);
+        out.push(p);
+      }
+    }
+  }
+  return out;
+}
+
 const router = express.Router();
 router.use(verifySession);
 
@@ -24,10 +42,10 @@ router.get("/", async (req, res) => {
 // POST /api/bundles — create a new bundle
 router.post("/", async (req, res) => {
   const {
-    title, name, bundleType, description, products, discountTiers, isActive, cartPresentation, discountCode,
-    bogoTemplate, triggerType, triggerProducts, rewardProducts, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
+    title, name, bundleType, description, products, discountTiers, sections, discountMode, isActive, cartPresentation, discountCode,
+    bogoTemplate, triggerType, triggerProducts, rewardProducts, bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle, bogoPreselectedId, bogoBuyQty, bogoGetQty,
     variantsAllowed, variantSelector, discountLabel, showPricePerItem, hideCompareAtPrice, startAt, endAt,
-    displayTitle, heroProductId, mediaProductIds, customMedia, discountScope, discountProductIds,
+    displayTitle, heroProductId, mediaProductIds, customMedia, discountScope, discountProductIds, appliesToType,
   } = req.body;
   const bundleName = name || title;
   const isBogo = bundleType === 'bogo';
@@ -70,18 +88,25 @@ router.post("/", async (req, res) => {
       description,
       // For BOGO, `products` mirrors triggerProducts so the storefront widget can
       // match this bundle to the trigger product's page (see server/routes/widget.js).
-      products: isBogo ? (triggerProducts || []) : (products || []),
+      products: isBogo
+        ? (triggerProducts || [])
+        : bundleType === 'mix_match'
+          ? flattenSectionProducts(sections)
+          : (products || []),
       discountTiers: isBogo ? [] : discountTiers,
+      sections: bundleType === 'mix_match' ? (sections || []) : [],
+      discountMode: discountMode || 'single',
       discountCode: discountCode || '',
       isActive: isActive !== false,
       cartPresentation: cartPresentation || 'separate',
       ...(isBogo
         ? {
             bogoTemplate, triggerType, triggerProducts, rewardProducts,
-            bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle,
+            bogoDiscountType, bogoDiscountValue, bogoSelRule, bogoDisplayTitle, bogoSubtitle, bogoPreselectedId, bogoBuyQty, bogoGetQty,
           }
         : {
             displayTitle, heroProductId, mediaProductIds, customMedia,
+            appliesToType: appliesToType || 'specific',
             variantsAllowed, variantSelector,
             discountLabel, showPricePerItem, hideCompareAtPrice,
             startAt: startAt || null, endAt: endAt || null,
@@ -113,6 +138,9 @@ router.put("/:id", async (req, res) => {
     // with triggerProducts whenever a BOGO bundle's trigger selection changes.
     if (update.bundleType === 'bogo' && update.triggerProducts) {
       update.products = update.triggerProducts;
+    }
+    if (update.bundleType === 'mix_match' && update.sections) {
+      update.products = flattenSectionProducts(update.sections);
     }
 
     const bundle = await Bundle.findOneAndUpdate(

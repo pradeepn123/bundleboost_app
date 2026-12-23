@@ -442,6 +442,18 @@
   color: #6d7175;
 }
 
+/* A bundle with a scheduled window isn't simply active or draft — it's waiting
+   to start, or its end time has passed. */
+.db-status--scheduled {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.db-status--expired {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
 /* ── Empty state ─────────────────────────────────────── */
 .db-empty {
   padding: 48px 20px;
